@@ -8,6 +8,13 @@ const MODEL =
 
 let loading: Promise<HandLandmarker> | null = null;
 
+// MediaPipe needs strictly increasing timestamps across *all* calls on the shared landmarker.
+let lastTs = 0;
+export function nextTimestamp(minStepMs = 1) {
+  lastTs = Math.max(performance.now(), lastTs + minStepMs);
+  return lastTs;
+}
+
 export function loadHandLandmarker() {
   loading ??= (async () => {
     const { FilesetResolver, HandLandmarker } = await import("@mediapipe/tasks-vision");

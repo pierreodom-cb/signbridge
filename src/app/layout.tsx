@@ -8,9 +8,9 @@ const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"]
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "http://localhost:3000"),
-  title: "SignBridge — one open source of truth for the world's sign languages",
+  title: "SignBridge — English ↔ ASL, verified by the Deaf community",
   description:
-    "A community-verified dictionary of ASL, LSQ, LSM, BSL and more. Look up a meaning, see it signed side by side in every sign language, and record missing signs from your webcam.",
+    "Type English and see it in American Sign Language. Point your phone at someone signing ASL and read it in English. An open, community-verified ASL dictionary built on Supabase.",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
@@ -23,21 +23,21 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
               <span aria-hidden className="text-2xl">🤟</span> SignBridge
             </Link>
             <div className="flex gap-4 text-sm w-full sm:w-auto sm:ml-auto items-center overflow-x-auto whitespace-nowrap fade-edges sm:[mask-image:none] py-1">
-              <Link href="/" className="hover:text-accent">Translate</Link>
-              <Link href="/camera" className="hover:text-accent">Camera</Link>
+              <Link href="/" className="hover:text-accent">English → ASL</Link>
+              <Link href="/camera" className="hover:text-accent">ASL → English</Link>
               <Link href="/decipher" className="hover:text-accent">Decipher</Link>
-              <Link href="/coverage" className="hover:text-accent">Coverage</Link>
+              <Link href="/coverage" className="hover:text-accent">Dictionary</Link>
               <Link href="/learn" className="hover:text-accent">Deaf culture</Link>
               <Link href="/contribute" className="btn rounded-full bg-accent text-white px-4 py-1.5 hover:opacity-90">
-                Contribute a sign
+                Record a sign
               </Link>
             </div>
           </nav>
         </header>
         <main className="mx-auto max-w-6xl px-5 py-8 enter">{children}</main>
         <footer className="mx-auto max-w-6xl px-5 py-10 text-xs text-black/50">
-          Signs are contributed by the community under CC BY 4.0 and verified by votes. Sign languages have their own
-          grammar: word-by-word results are a gloss, not a full translation. Built on Supabase.
+          ASL signs are contributed by the community under CC BY 4.0 and verified by votes. ASL has its own grammar:
+          English → ASL results are a gloss in ASL word order, not a full interpretation. Built on Supabase.
         </footer>
       </body>
     </html>

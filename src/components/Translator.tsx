@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { signVideoSrc, supabase, type Concept, type Sign } from "@/lib/supabase";
+import { ASL, signVideoSrc, supabase, type Concept, type Sign } from "@/lib/supabase";
 import { useLanguages } from "@/lib/useLanguages";
 import { StatusBadge } from "./SignCard";
 import { toAslGloss } from "@/lib/asl";
@@ -31,9 +31,9 @@ function ngrams(words: string[]) {
 const rank = (s: Sign) => (s.status === "verified" ? 1000 : s.status === "disputed" ? -1000 : 0) + s.score;
 
 export default function Translator() {
-  const { languages, byCode } = useLanguages();
+  const { languages } = useLanguages();
   const [text, setText] = useState("Hello, my name is ... thank you");
-  const [target, setTarget] = useState("ase");
+  const target = ASL;
   const [tokens, setTokens] = useState<Token[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [playing, setPlaying] = useState(0);
@@ -102,13 +102,12 @@ export default function Translator() {
     (t): t is Extract<Token, { kind: "concept" }> => t.kind === "concept" && !!t.sign && !!signVideoSrc(t.sign),
   );
   const current = playable[playing % Math.max(playable.length, 1)];
-  const lang = byCode[target];
 
   return (
     <section className="grid lg:grid-cols-[1fr_1.1fr] gap-6">
       <form onSubmit={translate} className="rounded-[32px] bg-surface border border-black/10 p-5 flex flex-col gap-4 shadow-sm">
         <label htmlFor="src" className="text-sm font-medium text-black/70">
-          Type in English, French or Spanish
+          English
         </label>
         <textarea
           id="src"
@@ -118,16 +117,7 @@ export default function Translator() {
           className="w-full resize-none rounded-xl border border-black/15 p-3 text-lg"
         />
         <div className="flex gap-3 items-end flex-wrap">
-          <label className="flex flex-col text-sm font-medium text-black/70 gap-1">
-            Sign it in
-            <select value={target} onChange={(e) => setTarget(e.target.value)} className="rounded-xl border border-black/15 px-3 py-2 text-base bg-white">
-              {languages.map((l) => (
-                <option key={l.code} value={l.code}>
-                  {l.flag} {l.abbr} — {l.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <span className="text-sm font-medium text-black/70">→ American Sign Language (ASL)</span>
           <button className="ml-auto rounded-xl hit bg-accent text-white px-5 py-2.5 font-medium disabled:opacity-60" disabled={loading}>
             {loading ? "Translating…" : "Translate →"}
           </button>
@@ -150,7 +140,7 @@ export default function Translator() {
                     <Link
                       href={`/contribute?concept=${t.concept.slug}&lang=${target}`}
                       className="inline-block rounded-lg px-2.5 py-1.5 font-mono uppercase text-sm border border-dashed border-amber-400 bg-amber-50 text-amber-900"
-                      title={`No ${lang?.abbr} sign for "${t.concept.english}" yet — record it`}
+                      title={`No ASL sign for "${t.concept.english}" yet — record it`}
                     >
                       {t.concept.english} <span className="normal-case">＋</span>
                     </Link>
@@ -207,14 +197,14 @@ export default function Translator() {
               )}
               <StatusBadge status={current.sign.status} />
               <Link href={`/concept/${current.concept.slug}`} className="ml-auto text-sm underline">
-                Compare across languages →
+                Sign details →
               </Link>
             </div>
           </>
         ) : (
           <div className="m-auto text-center text-white/70 p-8 max-w-sm">
             <p className="text-5xl mb-3" aria-hidden>🤟</p>
-            <p className="font-medium text-white">No {lang?.abbr ?? ""} videos for this phrase yet.</p>
+            <p className="font-medium text-white">No ASL videos for this phrase yet.</p>
             <p className="text-sm mt-1">
               That gap is the problem SignBridge exists to fix. Tap an amber word to record the sign from your webcam.
             </p>

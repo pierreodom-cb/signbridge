@@ -1,6 +1,6 @@
 "use client";
 
-import { loadHandLandmarker, resample, toFrame, type Sequence } from "@/lib/hands";
+import { loadHandLandmarker, nextTimestamp, resample, toFrame, type Sequence } from "@/lib/hands";
 import { ensureUser, supabase } from "@/lib/supabase";
 
 /**
@@ -27,14 +27,12 @@ export async function teachFromClip(signId: string, url: string, onProgress?: (f
     // Step through the clip by seeking (~12 fps): works even when the tab is in the background.
     const frames: Sequence = [];
     const step = 1 / 12;
-    let ts = performance.now();
     for (let t = 0; t < v.duration; t += step) {
       await new Promise<void>((res) => {
         v.onseeked = () => res();
         v.currentTime = t;
       });
-      ts += 1000 / 12;
-      const f = toFrame(lm.detectForVideo(v, ts));
+      const f = toFrame(lm.detectForVideo(v, nextTimestamp(1000 / 12)));
       if (f) {
         frames.push(f);
         onProgress?.(frames.length);

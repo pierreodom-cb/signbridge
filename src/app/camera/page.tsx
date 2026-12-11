@@ -1,9 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { classify, drawHands, loadHandLandmarker, motion, toFrame, type Sequence, type Template } from "@/lib/hands";
-import { isConfigured, supabase } from "@/lib/supabase";
-import { useLanguages } from "@/lib/useLanguages";
+import { classify, drawHands, loadHandLandmarker, motion, toFrame, type Sequence, type Template, nextTimestamp } from "@/lib/hands";
+import { ASL, isConfigured, supabase } from "@/lib/supabase";
 
 type Item = { id: string; gloss: string; language_code: string; english: string };
 type Word = { item: Item | null; distance: number; alts: string[]; at: number };
@@ -14,12 +13,11 @@ const GONE_FRAMES = 8; // hands out of frame this long ends a sign
 const MIN_FRAMES = 6;
 
 export default function CameraPage() {
-  const { languages, byCode } = useLanguages();
   const video = useRef<HTMLVideoElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [facing, setFacing] = useState<"environment" | "user">("environment");
   const [on, setOn] = useState(false);
-  const [lang, setLang] = useState("all");
+  const lang = ASL;
   const [templates, setTemplates] = useState<Template<Item>[]>([]);
   const [words, setWords] = useState<Word[]>([]);
   const [threshold, setThreshold] = useState(4);
@@ -37,7 +35,7 @@ export default function CameraPage() {
       .select("id, gloss, language_code, landmarks, status, concepts(english)")
       .not("landmarks", "is", null)
       .neq("status", "disputed");
-    if (lang !== "all") q = q.eq("language_code", lang);
+    q = q.eq("language_code", lang);
     q.then(({ data }) =>
       setTemplates(
         (data ?? []).map((s: any) => ({
@@ -85,7 +83,7 @@ export default function CameraPage() {
           if (stopped) return;
           if (v.readyState >= 2 && v.currentTime !== last) {
             last = v.currentTime;
-            const res = lm.detectForVideo(v, performance.now());
+            const res = lm.detectForVideo(v, nextTimestamp());
             const ctx = canvas.current?.getContext("2d");
             if (ctx) drawHands(ctx, res, "#a5b4fc");
             const f = toFrame(res);
@@ -146,10 +144,10 @@ export default function CameraPage() {
   return (
     <div className="flex flex-col gap-5 max-w-3xl mx-auto">
       <header>
-        <h1 className="text-3xl font-semibold tracking-tight">Camera translator</h1>
+        <h1 className="text-3xl font-semibold tracking-tight">ASL → English camera</h1>
         <p className="text-black/60 mt-1">
-          Point your phone at someone signing. Each time they pause or lower their hands, SignBridge matches the sign
-          against {templates.length} community recordings and adds it to the caption.
+          Point your phone at someone signing ASL. Each time they pause or lower their hands, SignBridge matches the sign
+          against {templates.length} community ASL recordings and adds the English to the caption. Tap Speak to read it aloud.
         </p>
       </header>
 
@@ -176,7 +174,7 @@ export default function CameraPage() {
             {sentence || (
               <span className="text-white/60 text-base">
                 {templates.length === 0
-                  ? "The camera hasn't learned any signs yet. Record signs on Contribute, or tap “Teach the camera” on the home page."
+                  ? "The camera hasn't learned any ASL signs yet. Record some on Contribute (2–3 takes each), then come back."
                   : recent && !recent.item
                     ? `Saw a sign, but no confident match (closest: ${recent.alts[0] ?? "none"}). Try loosening the strictness slider.`
                     : "Sign, then pause or lower your hands: captions appear here"}
@@ -189,13 +187,6 @@ export default function CameraPage() {
       {error && <p className="text-sm text-rose-700">{error}</p>}
 
       <div className="flex flex-wrap gap-3 items-end">
-        <label className="text-sm font-medium flex flex-col gap-1">
-          Listen for
-          <select value={lang} onChange={(e) => setLang(e.target.value)} className="rounded-xl border border-black/15 px-3 py-2 bg-white">
-            <option value="all">All sign languages</option>
-            {languages.map((l) => <option key={l.code} value={l.code}>{l.flag} {l.abbr}</option>)}
-          </select>
-        </label>
         <button onClick={() => setFacing((f) => (f === "user" ? "environment" : "user"))} className="rounded-xl border border-black/15 px-3 py-2 bg-white">
           🔄 {facing === "user" ? "Front" : "Back"} camera
         </button>
@@ -215,7 +206,6 @@ export default function CameraPage() {
               {w.item ? (
                 <>
                   <span className="font-mono uppercase">{w.item.gloss}</span>{" "}
-                  <span className="text-xs text-accent">{byCode[w.item.language_code]?.abbr}</span>{" "}
                   <span className="text-[10px] text-black/40">d={w.distance.toFixed(2)}</span>
                 </>
               ) : (

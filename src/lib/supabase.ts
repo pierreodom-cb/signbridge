@@ -11,6 +11,9 @@ export const supabase: SupabaseClient = createClient(url, key);
 
 export const BUCKET = "sign-videos";
 
+/** SignBridge currently focuses on American Sign Language only. */
+export const ASL = "ase";
+
 export type SignLanguage = {
   code: string;
   abbr: string;

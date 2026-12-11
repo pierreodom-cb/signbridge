@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { drawHands, loadHandLandmarker, resample, toFrame, type Sequence } from "@/lib/hands";
+import { drawHands, loadHandLandmarker, resample, toFrame, type Sequence, nextTimestamp } from "@/lib/hands";
 
 export type Recording = { blob: Blob; landmarks: Sequence; mime: string };
 
@@ -34,7 +34,7 @@ export default function Recorder({ onRecorded }: { onRecorded: (r: Recording | n
           const v = live.current;
           if (v && v.readyState >= 2 && v.currentTime !== lastTime) {
             lastTime = v.currentTime;
-            const res = lm.detectForVideo(v, performance.now());
+            const res = lm.detectForVideo(v, nextTimestamp());
             const ctx = canvas.current?.getContext("2d");
             if (ctx) drawHands(ctx, res);
             if (recording.current) {

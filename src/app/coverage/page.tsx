@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { isConfigured, supabase, type Concept } from "@/lib/supabase";
+import { ASL, isConfigured, supabase, type Concept } from "@/lib/supabase";
 import { useLanguages } from "@/lib/useLanguages";
 
 type Cell = { concept_id: number; language_code: string; status: string };
 
 export default function CoveragePage() {
-  const { languages } = useLanguages();
+  const { languages: all } = useLanguages();
+  const languages = all.filter((l) => l.code === ASL);
   const [concepts, setConcepts] = useState<Concept[]>([]);
   const [cells, setCells] = useState<Cell[]>([]);
   const [filter, setFilter] = useState("");
@@ -16,7 +17,7 @@ export default function CoveragePage() {
   useEffect(() => {
     if (!isConfigured) return;
     supabase.from("concepts").select("*").order("category").order("english").then(({ data }) => setConcepts(data ?? []));
-    supabase.from("signs").select("concept_id, language_code, status").then(({ data }) => setCells(data ?? []));
+    supabase.from("signs").select("concept_id, language_code, status").eq("language_code", ASL).then(({ data }) => setCells(data ?? []));
   }, []);
 
   const map = new Map<string, string>();
@@ -33,14 +34,14 @@ export default function CoveragePage() {
   return (
     <div className="flex flex-col gap-5">
       <header>
-        <h1 className="text-3xl font-semibold tracking-tight">Coverage map</h1>
+        <h1 className="text-3xl font-semibold tracking-tight">ASL dictionary</h1>
         <p className="text-black/60 mt-1">
-          Every square is a meaning in a sign language. {pct}% filled. Each empty square is a sign nobody has recorded
-          here yet. Click one to record it.
+          Every English word we track, and whether it has a recorded ASL sign. {pct}% filled. Click an empty square to
+          record that sign.
         </p>
       </header>
       <input
-        placeholder="Filter: hello, merci, hola…"
+        placeholder="Filter: hello, doctor, help…"
         value={filter}
         onChange={(e) => setFilter(e.target.value)}
         className="rounded-xl border border-black/15 px-3 py-2 max-w-sm bg-white"

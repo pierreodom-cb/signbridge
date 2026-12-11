@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ensureUser, supabase, type Concept } from "@/lib/supabase";
+import { ASL, ensureUser, supabase, type Concept } from "@/lib/supabase";
 import { useLanguages } from "@/lib/useLanguages";
 
 type Video = {
@@ -15,7 +15,6 @@ type Translation = {
   confirmations: number; concept_id: number | null; concepts: Pick<Concept, "slug" | "english"> | null;
 };
 
-const LANG_LABEL = { en: "🇺🇸 English", fr: "🇫🇷 Français", es: "🇲🇽 Español" } as const;
 const CONFIRMED = 2;
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 const parse = (t: string) => {
@@ -32,7 +31,7 @@ export default function DecipherPage() {
   const [me, setMe] = useState<string | null>(null);
   const [start, setStart] = useState("0:00");
   const [end, setEnd] = useState("");
-  const [lang, setLang] = useState<"en" | "fr" | "es">("en");
+  const lang = "en" as const;
   const [text, setText] = useState("");
   const [conceptText, setConceptText] = useState("");
   const [name, setName] = useState("");
@@ -42,7 +41,7 @@ export default function DecipherPage() {
   const [seek, setSeek] = useState(0);
 
   useEffect(() => {
-    supabase.from("source_videos").select("*").order("created_at").then(({ data }) => {
+    supabase.from("source_videos").select("*").eq("language_code", ASL).order("created_at").then(({ data }) => {
       setVideos(data ?? []);
       if (data?.length) setActive(data[0]);
     });
@@ -121,10 +120,10 @@ export default function DecipherPage() {
   return (
     <div className="flex flex-col gap-6">
       <header className="max-w-3xl">
-        <h1 className="text-3xl font-semibold tracking-tight">Help decipher</h1>
+        <h1 className="text-3xl font-semibold tracking-tight">Help decipher ASL</h1>
         <p className="text-black/60 mt-1">
-          Signed videos with <strong>no captions at all</strong>. Fluent signers translate them segment by segment into
-          English, French or Spanish. When {CONFIRMED} other people confirm a segment, it becomes a teaching moment: a
+          Deaf-made ASL videos with <strong>no captions at all</strong>. Fluent signers translate them segment by segment into
+          English. When {CONFIRMED} other people confirm a segment, it becomes a teaching moment: a
           signer re-records that sign, and the camera translator learns it.
         </p>
       </header>
@@ -163,17 +162,13 @@ export default function DecipherPage() {
             </p>
 
             <form onSubmit={submit} className="rounded-[32px] bg-surface border border-black/10 p-5 flex flex-col gap-3">
-              <h2 className="font-semibold">Translate a segment</h2>
-              <div className="grid grid-cols-3 gap-3">
+              <h2 className="font-semibold">Translate a segment into English</h2>
+              <div className="grid grid-cols-2 gap-3">
                 <label className="text-sm font-medium">From<input value={start} onChange={(e) => setStart(e.target.value)} className={input} placeholder="0:12" /></label>
                 <label className="text-sm font-medium">To<input value={end} onChange={(e) => setEnd(e.target.value)} className={input} placeholder="0:18" /></label>
-                <label className="text-sm font-medium">Into
-                  <select value={lang} onChange={(e) => setLang(e.target.value as "en" | "fr" | "es")} className={input}>
-                    <option value="en">English</option><option value="fr">Français</option><option value="es">Español</option>
-                  </select>
-                </label>
+
               </div>
-              <label className="text-sm font-medium">What is signed
+              <label className="text-sm font-medium">English translation
                 <textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} maxLength={1000} className={input} />
               </label>
               <label className="text-sm font-medium">
@@ -206,7 +201,6 @@ export default function DecipherPage() {
                       <button type="button" onClick={() => setSeek(t.start_seconds)} className="font-mono text-accent underline">
                         {fmt(t.start_seconds)}{t.end_seconds ? `–${fmt(t.end_seconds)}` : ""}
                       </button>
-                      <span>{LANG_LABEL[t.target_lang]}</span>
                       {t.is_deaf_translator && <span className="px-1.5 rounded-full bg-violet-100 text-violet-800">Deaf</span>}
                       <span className={`ml-auto px-2 py-0.5 rounded-full ${confirmed ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-700"}`}>
                         {confirmed ? "confirmed" : `${t.confirmations}/${CONFIRMED} confirmations`}

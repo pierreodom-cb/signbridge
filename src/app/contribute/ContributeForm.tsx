@@ -3,8 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { BUCKET, ensureUser, isConfigured, supabase, type Concept } from "@/lib/supabase";
-import { useLanguages } from "@/lib/useLanguages";
+import { ASL, BUCKET, ensureUser, isConfigured, supabase, type Concept } from "@/lib/supabase";
 import Recorder, { type Recording } from "./Recorder";
 
 const slugify = (s: string) => s.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
@@ -12,10 +11,9 @@ const slugify = (s: string) => s.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-"
 export default function ContributeForm() {
   const params = useSearchParams();
   const router = useRouter();
-  const { languages } = useLanguages();
   const [concepts, setConcepts] = useState<Concept[]>([]);
   const [conceptText, setConceptText] = useState("");
-  const [lang, setLang] = useState(params.get("lang") ?? "ase");
+  const lang = ASL;
   const [gloss, setGloss] = useState("");
   const [variant, setVariant] = useState("");
   const [handshape, setHandshape] = useState("");
@@ -95,13 +93,13 @@ export default function ContributeForm() {
       if (error) throw error;
       localStorage.setItem("signbridge:name", name);
       localStorage.setItem("signbridge:deaf", deaf ? "1" : "0");
-      setSaved((s) => [`${(gloss || concept!.english).toUpperCase()} (${languages.find((l) => l.code === lang)?.abbr})`, ...s]);
+      setSaved((s) => [(gloss || concept!.english).toUpperCase(), ...s]);
       setStatus(null);
       setRecording(null);
       setConceptText("");
       setGloss("");
       setVariant(""); setHandshape(""); setLocation(""); setMovement(""); setNotes("");
-      router.replace("/contribute?lang=" + lang);
+      router.replace("/contribute");
     } catch (err) {
       fail(err instanceof Error ? err.message : JSON.stringify(err));
     } finally {
@@ -131,21 +129,13 @@ export default function ContributeForm() {
             {concepts.map((c) => <option key={c.id} value={c.english}>{c.aliases.slice(0, 4).join(", ")}</option>)}
           </datalist>
         </label>
-        <div className="grid grid-cols-2 gap-3">
-          <label className="text-sm font-medium">
-            Sign language
-            <select value={lang} onChange={(e) => setLang(e.target.value)} className={input}>
-              {languages.map((l) => <option key={l.code} value={l.code}>{l.flag} {l.abbr}: {l.name}</option>)}
-            </select>
-          </label>
-          <label className="text-sm font-medium">
-            Gloss
-            <input value={gloss} onChange={(e) => setGloss(e.target.value)} className={`${input} font-mono uppercase`} placeholder="THANK-YOU" maxLength={60} />
-          </label>
-        </div>
+        <label className="text-sm font-medium">
+          ASL gloss
+          <input value={gloss} onChange={(e) => setGloss(e.target.value)} className={`${input} font-mono uppercase`} placeholder="THANK-YOU" maxLength={60} />
+        </label>
         <label className="text-sm font-medium">
           Regional variant <span className="text-black/40 font-normal">(optional)</span>
-          <input value={variant} onChange={(e) => setVariant(e.target.value)} className={input} placeholder="e.g. Texas, Black ASL, Montréal" maxLength={80} />
+          <input value={variant} onChange={(e) => setVariant(e.target.value)} className={input} placeholder="e.g. Texas, Black ASL, Southern" maxLength={80} />
         </label>
         <div className="grid grid-cols-3 gap-3">
           <label className="text-sm font-medium">Handshape<input value={handshape} onChange={(e) => setHandshape(e.target.value)} className={input} placeholder="flat B" maxLength={80} /></label>
@@ -167,7 +157,7 @@ export default function ContributeForm() {
           </label>
         </div>
         <button disabled={busy || !recording} className="rounded-xl bg-accent text-white py-3.5 font-medium disabled:opacity-50 mt-2">
-          {busy ? "Saving…" : recording ? "Publish sign (CC BY 4.0)" : "Record a sign to publish"}
+          {busy ? "Saving…" : recording ? "Publish ASL sign (CC BY 4.0)" : "Record an ASL sign to publish"}
         </button>
         {status && <p key={errKey} role={isError ? "alert" : "status"} className={`text-sm ${isError ? "shake text-rose-700 font-medium" : "text-black/70"}`}>{status}</p>}
       </div>

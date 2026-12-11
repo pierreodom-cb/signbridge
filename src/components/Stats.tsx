@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { isConfigured, supabase } from "@/lib/supabase";
+import { ASL, isConfigured, supabase } from "@/lib/supabase";
 
 export default function Stats() {
   const [s, setS] = useState({ languages: 0, concepts: 0, signs: 0, verified: 0 });
@@ -13,16 +13,16 @@ export default function Stats() {
       return q.then((r: { count: number | null }) => r.count ?? 0);
     };
     Promise.all([
-      count("sign_languages"),
       count("concepts"),
-      count("signs"),
-      count("signs", (q) => q.eq("status", "verified")),
+      count("signs", (q) => q.eq("language_code", ASL)),
+      count("signs", (q) => q.eq("language_code", ASL).not("landmarks", "is", null)),
+      count("signs", (q) => q.eq("language_code", ASL).eq("status", "verified")),
     ]).then(([languages, concepts, signs, verified]) => setS({ languages, concepts, signs, verified }));
   }, []);
   const items = [
-    ["Sign languages", s.languages],
-    ["Concepts", s.concepts],
-    ["Signs recorded", s.signs],
+    ["English words tracked", s.languages],
+    ["ASL signs recorded", s.concepts],
+    ["Signs the camera knows", s.signs],
     ["Community-verified", s.verified],
   ] as const;
   return (
