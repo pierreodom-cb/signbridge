@@ -14,32 +14,37 @@ export async function teachFromClip(signId: string, url: string, onProgress?: (f
   v.crossOrigin = "anonymous";
   v.muted = true;
   v.playsInline = true;
+  v.preload = "auto";
+  // Keep it in the DOM (off-screen) so every browser decodes frames.
+  v.style.cssText = "position:fixed;left:-9999px;top:0;width:640px;height:360px;";
+  document.body.appendChild(v);
   v.src = url;
-  await new Promise<void>((res, rej) => {
-    v.onloadeddata = () => res();
-    v.onerror = () => rej(new Error("Could not load the clip for hand tracking."));
-  });
-  const frames: Sequence = [];
-  let last = -1;
-  await v.play();
-  await new Promise<void>((res) => {
-    const tick = () => {
-      if (v.ended) return res();
-      if (v.currentTime !== last) {
-        last = v.currentTime;
-        const f = toFrame(lm.detectForVideo(v, performance.now()));
-        if (f) {
-          frames.push(f);
-          onProgress?.(frames.length);
-        }
+  try {
+    await new Promise<void>((res, rej) => {
+      v.onloadeddata = () => res();
+      v.onerror = () => rej(new Error("Could not load the clip for hand tracking."));
+    });
+    // Step through the clip by seeking (~12 fps): works even when the tab is in the background.
+    const frames: Sequence = [];
+    const step = 1 / 12;
+    let ts = performance.now();
+    for (let t = 0; t < v.duration; t += step) {
+      await new Promise<void>((res) => {
+        v.onseeked = () => res();
+        v.currentTime = t;
+      });
+      ts += 1000 / 12;
+      const f = toFrame(lm.detectForVideo(v, ts));
+      if (f) {
+        frames.push(f);
+        onProgress?.(frames.length);
       }
-      requestAnimationFrame(tick);
-    };
-    v.onended = () => res();
-    tick();
-  });
-  if (frames.length < 8) throw new Error(`Only ${frames.length} frames with hands detected: not enough to learn from.`);
-  const { data, error } = await supabase.rpc("teach_sign", { p_sign_id: signId, p_landmarks: resample(frames) });
-  if (error) throw error;
-  return { frames: frames.length, saved: data as boolean };
+    }
+    if (frames.length < 8) throw new Error(`Only ${frames.length} frames with hands detected: not enough to learn from.`);
+    const { data, error } = await supabase.rpc("teach_sign", { p_sign_id: signId, p_landmarks: resample(frames) });
+    if (error) throw error;
+    return { frames: frames.length, saved: data as boolean };
+  } finally {
+    v.remove();
+  }
 }
