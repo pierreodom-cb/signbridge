@@ -114,7 +114,7 @@ export default function ContributeForm() {
       <div className="flex flex-col gap-4">
         <Recorder onRecorded={setRecording} />
         {saved.length > 0 && (
-          <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 text-sm">
+          <div key={saved.length} className="chip-in rounded-2xl bg-emerald-50 border border-emerald-200 p-4 text-sm">
             <p className="font-medium text-emerald-900">Saved this session (record the next one):</p>
             <p className="font-mono mt-1">{saved.join(" · ")}</p>
             <Link href="/camera" className="underline text-emerald-900 mt-2 inline-block">Test them in the camera translator →</Link>
@@ -156,8 +156,8 @@ export default function ContributeForm() {
             I am Deaf / a native signer
           </label>
         </div>
-        <button disabled={busy || !recording} className="rounded-xl bg-accent text-white py-3.5 font-medium disabled:opacity-50 mt-2">
-          {busy ? "Saving…" : recording ? "Publish ASL sign (CC BY 4.0)" : "Record an ASL sign to publish"}
+        <button disabled={busy || !recording} className={`rounded-xl bg-accent text-white py-3.5 font-medium disabled:opacity-50 mt-2 shadow-sm shadow-accent/30 ${busy ? "shimmer" : ""}`}>
+          {busy ? <><span className="spinner mr-2" aria-hidden />Saving…</> : recording ? "Publish ASL sign (CC BY 4.0)" : "Record an ASL sign to publish"}
         </button>
         {status && <p key={errKey} role={isError ? "alert" : "status"} className={`text-sm ${isError ? "shake text-rose-700 font-medium" : "text-black/70"}`}>{status}</p>}
       </div>

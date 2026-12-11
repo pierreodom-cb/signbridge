@@ -112,15 +112,15 @@ export default function Recorder({ onRecorded }: { onRecorded: (r: Recording | n
           <video src={preview} autoPlay loop muted playsInline className="w-full h-full object-cover -scale-x-100" />
         )}
         {!stream && (
-          <button type="button" onClick={start} className="absolute inset-0 m-auto h-fit w-fit rounded-full bg-white px-5 py-2.5 font-medium">
+          <button type="button" onClick={start} className="pulse-ring absolute inset-0 m-auto h-fit w-fit rounded-full bg-white px-5 py-2.5 font-medium">
             📷 Turn on camera
           </button>
         )}
         {phase === "countdown" && (
-          <div className="absolute inset-0 grid place-items-center text-white text-8xl font-bold bg-black/30">{count}</div>
+          <div className="absolute inset-0 grid place-items-center text-white text-8xl font-bold bg-black/30"><span key={count} className="pop">{count}</span></div>
         )}
         {phase === "recording" && (
-          <div className="absolute top-3 left-3 flex items-center gap-2 rounded-full bg-red-600 text-white text-sm px-3 py-1">
+          <div className="chip-in absolute top-3 left-3 flex items-center gap-2 rounded-full bg-red-600 text-white text-sm px-3 py-1">
             ● REC · {handsSeen} hand frames
           </div>
         )}

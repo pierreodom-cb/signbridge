@@ -43,6 +43,7 @@ export default function SignCard({ sign, language }: { sign: Sign; language?: Si
   const [score, setScore] = useState(sign.score);
   const [status, setStatus] = useState(sign.status);
   const [busy, setBusy] = useState(false);
+  const [voted, setVoted] = useState<1 | -1 | 0>(0);
   const [err, setErr] = useState<string | null>(null);
 
   async function vote(value: 1 | -1) {
@@ -50,6 +51,7 @@ export default function SignCard({ sign, language }: { sign: Sign; language?: Si
     setErr(null);
     // Optimistic: respond instantly (Doherty threshold), reconcile with the server after.
     setScore((s) => s + value);
+    setVoted(value);
     try {
       const user = await ensureUser();
       const { error } = await supabase
@@ -63,6 +65,7 @@ export default function SignCard({ sign, language }: { sign: Sign; language?: Si
       }
     } catch (e) {
       setScore((s) => s - value);
+      setVoted(0);
       setErr(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
@@ -70,7 +73,7 @@ export default function SignCard({ sign, language }: { sign: Sign; language?: Si
   }
 
   return (
-    <article className="enter rounded-2xl bg-surface border border-black/10 overflow-hidden shadow-sm flex flex-col">
+    <article className="enter lift rounded-2xl bg-surface border border-black/10 overflow-hidden shadow-sm flex flex-col">
       <SignVideo sign={sign} />
       <div className="p-4 flex flex-col gap-2 flex-1">
         <div className="flex items-center gap-2 flex-wrap">
@@ -95,13 +98,13 @@ export default function SignCard({ sign, language }: { sign: Sign; language?: Si
         </dl>
         {sign.notes && <p className="text-sm text-black/70">{sign.notes}</p>}
         <div className="mt-auto pt-2 flex items-center gap-2 text-sm">
-          <button disabled={busy} onClick={() => vote(1)} className="hit min-h-11 px-3 rounded-xl border border-black/10 hover:bg-emerald-50 disabled:opacity-50" aria-label="Vote this sign correct">
+          <button disabled={busy} onClick={() => vote(1)} className={`hit min-h-11 px-3 rounded-xl border transition-colors disabled:opacity-50 ${voted === 1 ? "bg-emerald-100 border-emerald-300 text-emerald-900" : "border-black/10 hover:bg-emerald-50"}`} aria-pressed={voted === 1} aria-label="Vote this sign correct">
             ✓ Correct
           </button>
-          <button disabled={busy} onClick={() => vote(-1)} className="hit min-h-11 px-3 rounded-xl border border-black/10 hover:bg-rose-50 disabled:opacity-50" aria-label="Vote this sign wrong">
+          <button disabled={busy} onClick={() => vote(-1)} className={`hit min-h-11 px-3 rounded-xl border transition-colors disabled:opacity-50 ${voted === -1 ? "bg-rose-100 border-rose-300 text-rose-900" : "border-black/10 hover:bg-rose-50"}`} aria-pressed={voted === -1} aria-label="Vote this sign wrong">
             ✗ Wrong
           </button>
-          <span className="ml-auto font-mono text-black/60" title="Community score">{score > 0 ? `+${score}` : score}</span>
+          <span key={score} className="pop ml-auto font-mono text-black/60" title="Community score">{score > 0 ? `+${score}` : score}</span>
         </div>
         {err && <p key={err} className="shake text-xs text-rose-700">{err}</p>}
         <p className="text-[11px] text-black/40">

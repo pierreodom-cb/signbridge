@@ -134,7 +134,7 @@ export default function DecipherPage() {
             <button
               type="button"
               onClick={() => setActive(v)}
-              className={`text-left w-60 rounded-2xl border p-3 ${active?.id === v.id ? "border-accent bg-accent/5" : "border-black/10 bg-surface"}`}
+              className={`lift text-left w-60 rounded-2xl border p-3 transition-colors ${active?.id === v.id ? "border-accent bg-accent/5" : "border-black/10 bg-surface"}`}
             >
               <span className="text-xs font-semibold text-accent">{v.language_code ? `${byCode[v.language_code]?.flag} ${byCode[v.language_code]?.abbr}` : ""}</span>
               <span className="block text-sm font-medium line-clamp-2">{v.title}</span>
@@ -180,7 +180,7 @@ export default function DecipherPage() {
                 <label className="text-sm font-medium">Your name<input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} className={input} /></label>
                 <label className="text-sm flex items-center gap-2 pb-2"><input type="checkbox" checked={deaf} onChange={(e) => setDeaf(e.target.checked)} className="w-4 h-4" /> I am Deaf / fluent</label>
               </div>
-              <button disabled={busy} className="rounded-xl bg-accent text-white py-3 font-medium disabled:opacity-50">{busy ? "Saving…" : "Add translation"}</button>
+              <button disabled={busy} className="rounded-xl bg-accent text-white py-3 font-medium disabled:opacity-50">{busy ? <><span className="spinner mr-2" aria-hidden />Saving…</> : "Add translation"}</button>
               {err && <p key={err} role="alert" className="shake text-sm text-rose-700 font-medium">{err}</p>}
             </form>
           </div>

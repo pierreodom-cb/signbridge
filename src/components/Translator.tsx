@@ -12,6 +12,13 @@ type Token =
   | { kind: "unknown"; text: string };
 
 const MAX_N = 4;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const STEPS = [
+  { id: "reading", label: "Reading English" },
+  { id: "ordering", label: "Reordering to ASL grammar" },
+  { id: "matching", label: "Finding ASL signs" },
+] as const;
+type Phase = "idle" | (typeof STEPS)[number]["id"] | "done";
 
 function normalize(text: string) {
   return text
@@ -36,6 +43,8 @@ export default function Translator() {
   const target = ASL;
   const [tokens, setTokens] = useState<Token[] | null>(null);
   const [loading, setLoading] = useState(false);
+  const [phase, setPhase] = useState<Phase>("idle");
+  const [run, setRun] = useState(0);
   const [playing, setPlaying] = useState(0);
   const [dir, setDir] = useState<"next" | "prev">("next");
   const [grammar, setGrammar] = useState<{ gloss: string[]; notes: string[] } | null>(null);
@@ -44,13 +53,18 @@ export default function Translator() {
   async function translate(e?: React.FormEvent) {
     e?.preventDefault();
     setLoading(true);
+    setPhase("reading");
+    await sleep(160);
     let words = normalize(text);
+    setPhase("ordering");
+    await sleep(200);
     // ASL: reorder into ASL-style gloss order first (time-first, WH-last, no articles…).
     if (target === "ase" && words.length) {
       const g = toAslGloss(words, /\?\s*$/.test(text));
       setGrammar(g);
       words = g.gloss.map((w) => w.toLowerCase().replace(/-/g, " "));
     } else setGrammar(null);
+    setPhase("matching");
     const { data: concepts } = await supabase.rpc("match_terms", { terms: ngrams(words) });
     const lookup = new Map<string, Concept>();
     for (const c of (concepts ?? []) as Concept[]) {
@@ -90,6 +104,9 @@ export default function Translator() {
       ),
     );
     setPlaying(0);
+    setDir("next");
+    setRun((r) => r + 1);
+    setPhase("done");
     setLoading(false);
   }
 
@@ -118,28 +135,50 @@ export default function Translator() {
         />
         <div className="flex gap-3 items-end flex-wrap">
           <span className="text-sm font-medium text-black/70">→ American Sign Language (ASL)</span>
-          <button className="ml-auto rounded-xl hit bg-accent text-white px-5 py-2.5 font-medium disabled:opacity-60" disabled={loading}>
-            {loading ? "Translating…" : "Translate →"}
+          <button
+            className={`ml-auto rounded-xl hit bg-accent text-white px-5 py-2.5 font-medium disabled:opacity-80 shadow-sm shadow-accent/30 hover:shadow-md hover:shadow-accent/30 transition-shadow ${loading ? "shimmer" : ""}`}
+            disabled={loading}
+          >
+            {loading ? (<><span className="spinner mr-2" aria-hidden />Translating…</>) : "Translate →"}
           </button>
         </div>
 
+        <ol className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-black/55" aria-label="Translation steps" aria-live="polite">
+          {STEPS.map((s, i) => {
+            const order = STEPS.findIndex((x) => x.id === phase);
+            const state = phase === "done" || (order > -1 && i < order) ? "done" : s.id === phase ? "active" : "idle";
+            return (
+              <li key={s.id} className={`flex items-center gap-1.5 transition-colors ${state === "active" ? "text-accent font-medium" : state === "done" ? "text-black/70" : ""}`}>
+                <span className="step-dot" data-state={state} aria-hidden />
+                {s.label}
+                {state === "done" && <span aria-hidden className="text-emerald-600">✓</span>}
+              </li>
+            );
+          })}
+        </ol>
+
+        {loading && !tokens && (
+          <div className="flex gap-2 pt-2" aria-hidden>
+            {[56, 40, 64, 48].map((w, i) => <span key={i} className="skeleton h-8" style={{ width: w }} />)}
+          </div>
+        )}
         {tokens && (
-          <ol className="flex flex-wrap gap-2 pt-2" aria-label="Gloss sequence">
+          <ol key={run} className={`flex flex-wrap gap-2 pt-2 transition-opacity ${loading ? "opacity-40" : ""}`} aria-label="Gloss sequence">
             {tokens.map((t, i) =>
               t.kind === "concept" ? (
-                <li key={i}>
+                <li key={i} className="chip-in" style={{ animationDelay: `${i * 45}ms` }}>
                   {t.sign ? (
                     <button
                       type="button"
                       onClick={() => { const n = Math.max(0, playable.findIndex((p) => p === t)); setDir(n >= playing ? "next" : "prev"); setPlaying(n); }}
-                      className={`rounded-lg px-2.5 py-1.5 font-mono uppercase text-sm border ${current === t ? "bg-accent text-white border-accent" : "bg-emerald-50 border-emerald-200"}`}
+                      className={`rounded-lg px-2.5 py-1.5 font-mono uppercase text-sm border transition-colors ${current === t ? "bg-accent text-white border-accent" : "bg-emerald-50 border-emerald-200 hover:bg-emerald-100"}`}
                     >
                       {t.sign.gloss}
                     </button>
                   ) : (
                     <Link
                       href={`/contribute?concept=${t.concept.slug}&lang=${target}`}
-                      className="inline-block rounded-lg px-2.5 py-1.5 font-mono uppercase text-sm border border-dashed border-amber-400 bg-amber-50 text-amber-900"
+                      className="btn inline-block rounded-lg px-2.5 py-1.5 font-mono uppercase text-sm border border-dashed border-amber-400 bg-amber-50 text-amber-900 hover:bg-amber-100 transition-colors"
                       title={`No ASL sign for "${t.concept.english}" yet — record it`}
                     >
                       {t.concept.english} <span className="normal-case">＋</span>
@@ -147,7 +186,7 @@ export default function Translator() {
                   )}
                 </li>
               ) : (
-                <li key={i} className="rounded-lg px-2.5 py-1.5 font-mono text-sm text-black/50 border border-black/10" title={/^[a-z]+$/.test(t.text) ? "Not in the dictionary yet: fingerspell" : "ASL grammar marker"}>
+                <li key={i} style={{ animationDelay: `${i * 45}ms` }} className="chip-in rounded-lg px-2.5 py-1.5 font-mono text-sm text-black/50 border border-black/10" title={/^[a-z]+$/.test(t.text) ? "Not in the dictionary yet: fingerspell" : "ASL grammar marker"}>
                   {/^[a-z]+$/.test(t.text) ? t.text.toUpperCase().split("").join("-") : t.text.toUpperCase().replace(/ /g, "-")}
                 </li>
               ),
@@ -155,7 +194,7 @@ export default function Translator() {
           </ol>
         )}
         {grammar && (
-          <details className="rounded-xl bg-accent/5 border border-accent/15 px-3 py-2 text-sm">
+          <details key={`g-${run}`} className="chip-in rounded-xl bg-accent/5 border border-accent/15 px-3 py-2 text-sm">
             <summary className="cursor-pointer font-medium text-accent">
               ASL word order: <span className="font-mono">{grammar.gloss.join(" ")}</span>
             </summary>
@@ -172,6 +211,7 @@ export default function Translator() {
       </form>
 
       <div className="rounded-3xl bg-black overflow-hidden relative min-h-72 flex flex-col">
+        {loading && <div className="absolute inset-0 z-10 shimmer pointer-events-none" aria-hidden />}
         {current?.sign ? (
           <>
             <video

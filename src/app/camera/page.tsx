@@ -131,7 +131,7 @@ export default function CameraPage() {
 
   const sentence = words.filter((w) => w.item).map((w) => w.item!.english).join(" ");
   const lastWord = words[words.length - 1];
-  const recent = lastWord && Date.now() - lastWord.at < 2500 ? lastWord : null;
+  const recent = lastWord ?? null;
 
   function speak() {
     if (!sentence) return;
@@ -155,7 +155,7 @@ export default function CameraPage() {
         <video ref={video} muted playsInline className={`w-full h-full object-cover ${mirror}`} />
         <canvas ref={canvas} width={640} height={480} className={`absolute inset-0 w-full h-full pointer-events-none ${mirror}`} />
         {!on && (
-          <button onClick={() => { setError(null); setOn(true); }} className="absolute inset-0 m-auto h-fit w-fit rounded-full bg-white px-6 py-3 font-medium text-lg">
+          <button onClick={() => { setError(null); setOn(true); }} className="pulse-ring absolute inset-0 m-auto h-fit w-fit rounded-full bg-white px-6 py-3 font-medium text-lg">
             📷 Start translating
           </button>
         )}
@@ -166,12 +166,14 @@ export default function CameraPage() {
         )}
         {on && (
           <div className="absolute top-3 left-3 rounded-full bg-black/60 text-white text-xs px-3 py-1">
-            {state === "signing" ? "● watching sign…" : "○ waiting for hands"}
+            {state === "signing" ? <><span className="inline-block w-2 h-2 rounded-full bg-red-500 animate-pulse mr-1.5 align-middle" />watching sign…</> : "○ waiting for hands"}
           </div>
         )}
         <div className="absolute bottom-0 inset-x-0 p-4 bg-gradient-to-t from-black/90 to-transparent text-white min-h-24 flex items-end">
           <p className="text-2xl font-medium leading-snug" aria-live="polite">
-            {sentence || (
+            {sentence ? (
+              <span key={sentence} className="chip-in inline-block">{sentence}</span>
+            ) : (
               <span className="text-white/60 text-base">
                 {templates.length === 0
                   ? "The camera hasn't learned any ASL signs yet. Record some on Contribute (2–3 takes each), then come back."
@@ -202,7 +204,7 @@ export default function CameraPage() {
       {words.length > 0 && (
         <ol className="flex flex-wrap gap-2">
           {words.map((w, i) => (
-            <li key={w.at + "-" + i} className={`rounded-lg px-2.5 py-1.5 text-sm border ${w.item ? "bg-white border-black/10" : "bg-slate-100 border-dashed border-black/20 text-black/50"}`}>
+            <li key={w.at + "-" + i} className={`chip-in rounded-lg px-2.5 py-1.5 text-sm border ${w.item ? "bg-white border-black/10" : "bg-slate-100 border-dashed border-black/20 text-black/50"}`}>
               {w.item ? (
                 <>
                   <span className="font-mono uppercase">{w.item.gloss}</span>{" "}

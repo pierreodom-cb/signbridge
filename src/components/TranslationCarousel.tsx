@@ -34,7 +34,7 @@ function TeachButton({ sign, onDone }: { sign: Row; onDone: () => void }) {
         }}
         className="hit min-h-10 rounded-xl bg-black text-white text-sm px-3 disabled:opacity-60"
       >
-        {state === "busy" ? "Watching the clip…" : "🧠 Teach the camera this sign"}
+        {state === "busy" ? <><span className="spinner mr-2" aria-hidden />Watching the clip…</> : "🧠 Teach the camera this sign"}
       </button>
       {msg && <span className={`text-[11px] ${state === "error" ? "shake text-rose-700" : "text-black/60"}`}>{msg}</span>}
     </div>
@@ -90,7 +90,7 @@ export default function TranslationCarousel() {
         {rows.map((s) => {
           const c = s.concepts;
           return (
-            <li key={s.id} className="snap-start shrink-0 w-[min(16rem,72vw)] rounded-2xl bg-surface border border-black/10 overflow-hidden flex flex-col enter">
+            <li key={s.id} className="snap-start shrink-0 w-[min(16rem,72vw)] rounded-2xl bg-surface border border-black/10 overflow-hidden flex flex-col enter lift">
               <video
                 src={signVideoSrc(s)!}
                 className="aspect-video w-full bg-black object-contain"

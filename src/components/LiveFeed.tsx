@@ -3,13 +3,11 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ASL, isConfigured, supabase, type Concept, type Sign } from "@/lib/supabase";
-import { useLanguages } from "@/lib/useLanguages";
 import { SignVideo, StatusBadge } from "./SignCard";
 
 type Row = Sign & { concepts: Pick<Concept, "slug" | "english"> | null };
 
 export default function LiveFeed() {
-  const { byCode } = useLanguages();
   const [rows, setRows] = useState<Row[]>([]);
   const [flash, setFlash] = useState<string | null>(null);
 
@@ -54,9 +52,8 @@ export default function LiveFeed() {
       ) : (
         <ul className="grid grid-cols-2 md:grid-cols-4 gap-3 enter-stagger">
           {rows.map((s) => {
-            const l = byCode[s.language_code];
             return (
-              <li key={s.id} className={`rounded-xl overflow-hidden bg-white border transition ${flash === s.id ? "enter border-accent ring-2 ring-accent/40" : "border-black/10"}`}>
+              <li key={s.id} className={`lift rounded-xl overflow-hidden bg-surface border transition ${flash === s.id ? "enter border-accent ring-2 ring-accent/40" : "border-black/10"}`}>
                 <Link href={`/concept/${s.concepts?.slug ?? ""}`}>
                   <SignVideo sign={s} />
                   <div className="p-2.5 text-sm flex items-center gap-2">

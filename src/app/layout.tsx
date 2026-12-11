@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
-import Link from "next/link";
+import { Suspense } from "react";
+import Nav from "@/components/Nav";
 import "./globals.css";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
@@ -17,25 +18,13 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="en">
       <body className={`${geistSans.variable} ${geistMono.variable} antialiased min-h-dvh`}>
-        <header className="border-b border-black/10 bg-white/70 backdrop-blur sticky top-0 z-10">
-          <nav className="mx-auto max-w-6xl flex flex-wrap sm:flex-nowrap items-center gap-x-6 gap-y-1 px-5 py-2 sm:py-0 sm:h-14">
-            <Link href="/" className="font-semibold tracking-tight text-lg flex items-center gap-2">
-              <span aria-hidden className="text-2xl">🤟</span> SignBridge
-            </Link>
-            <div className="flex gap-4 text-sm w-full sm:w-auto sm:ml-auto items-center overflow-x-auto whitespace-nowrap fade-edges sm:[mask-image:none] py-1">
-              <Link href="/" className="hover:text-accent">English → ASL</Link>
-              <Link href="/camera" className="hover:text-accent">ASL → English</Link>
-              <Link href="/decipher" className="hover:text-accent">Decipher</Link>
-              <Link href="/coverage" className="hover:text-accent">Dictionary</Link>
-              <Link href="/learn" className="hover:text-accent">Deaf culture</Link>
-              <Link href="/contribute" className="btn rounded-full bg-accent text-white px-4 py-1.5 hover:opacity-90">
-                Record a sign
-              </Link>
-            </div>
-          </nav>
+        <header className="border-b border-black/[0.06] bg-background/75 backdrop-blur-xl sticky top-0 z-20">
+          <Suspense fallback={<div className="h-16" />}>
+            <Nav />
+          </Suspense>
         </header>
-        <main className="mx-auto max-w-6xl px-5 py-8 enter">{children}</main>
-        <footer className="mx-auto max-w-6xl px-5 py-10 text-xs text-black/50">
+        <main className="mx-auto max-w-6xl px-5 py-10">{children}</main>
+        <footer className="mx-auto max-w-6xl px-5 py-10 mt-10 border-t border-black/[0.06] text-xs text-black/45 leading-relaxed">
           ASL signs are contributed by the community under CC BY 4.0 and verified by votes. ASL has its own grammar:
           English → ASL results are a gloss in ASL word order, not a full interpretation. Built on Supabase.
         </footer>
