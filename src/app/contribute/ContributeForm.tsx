@@ -26,6 +26,9 @@ export default function ContributeForm() {
   const [deaf, setDeaf] = useState(false);
   const [recording, setRecording] = useState<Recording | null>(null);
   const [status, setStatus] = useState<string | null>(null);
+  const [isError, setIsError] = useState(false);
+  const [errKey, setErrKey] = useState(0);
+  const fail = (msg: string) => { setStatus(msg); setIsError(true); setErrKey((k) => k + 1); };
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState<string[]>([]);
 
@@ -46,8 +49,9 @@ export default function ContributeForm() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!recording) return setStatus("Record the sign first.");
-    if (!conceptText.trim()) return setStatus("Pick or type a meaning.");
+    if (!recording) return fail("Record the sign first.");
+    if (!conceptText.trim()) return fail("Pick or type a meaning.");
+    setIsError(false);
     setBusy(true);
     try {
       const user = await ensureUser();
@@ -94,7 +98,7 @@ export default function ContributeForm() {
       setVariant(""); setHandshape(""); setLocation(""); setMovement(""); setNotes("");
       router.replace("/contribute?lang=" + lang);
     } catch (err) {
-      setStatus(err instanceof Error ? err.message : JSON.stringify(err));
+      fail(err instanceof Error ? err.message : JSON.stringify(err));
     } finally {
       setBusy(false);
     }
@@ -114,10 +118,10 @@ export default function ContributeForm() {
           </div>
         )}
       </div>
-      <div className="flex flex-col gap-3 rounded-3xl bg-white border border-black/10 p-5">
+      <div className="flex flex-col gap-3 rounded-[32px] bg-surface border border-black/10 p-5">
         <label className="text-sm font-medium">
           Meaning (English)
-          <input list="concepts" value={conceptText} onChange={(e) => { setConceptText(e.target.value); setGloss(e.target.value.toUpperCase().replace(/\s+/g, "-")); }} className={input} placeholder="hello, thank you, doctor…" required />
+          <input list="concepts" value={conceptText} onChange={(e) => { setConceptText(e.target.value); setGloss(e.target.value.toUpperCase().replace(/\s+/g, "-")); }} className={input} placeholder="hello, thank you, doctor…" />
           <datalist id="concepts">
             {concepts.map((c) => <option key={c.id} value={c.english}>{c.aliases.slice(0, 4).join(", ")}</option>)}
           </datalist>
@@ -157,10 +161,10 @@ export default function ContributeForm() {
             I am Deaf / a native signer
           </label>
         </div>
-        <button disabled={busy || !recording} className="rounded-xl bg-accent text-white py-3 font-medium disabled:opacity-50 mt-2">
+        <button disabled={busy || !recording} className="rounded-xl bg-accent text-white py-3.5 font-medium disabled:opacity-50 mt-2">
           {busy ? "Saving…" : recording ? "Publish sign (CC BY 4.0)" : "Record a sign to publish"}
         </button>
-        {status && <p className="text-sm text-black/70">{status}</p>}
+        {status && <p key={errKey} role={isError ? "alert" : "status"} className={`text-sm ${isError ? "shake text-rose-700 font-medium" : "text-black/70"}`}>{status}</p>}
       </div>
     </form>
   );

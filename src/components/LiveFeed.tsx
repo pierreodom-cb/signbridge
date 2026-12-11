@@ -51,11 +51,11 @@ export default function LiveFeed() {
           No signs yet. <Link href="/contribute" className="underline text-accent">Record the first one.</Link>
         </p>
       ) : (
-        <ul className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <ul className="grid grid-cols-2 md:grid-cols-4 gap-3 enter-stagger">
           {rows.map((s) => {
             const l = byCode[s.language_code];
             return (
-              <li key={s.id} className={`rounded-xl overflow-hidden bg-white border transition ${flash === s.id ? "border-accent ring-2 ring-accent/40" : "border-black/10"}`}>
+              <li key={s.id} className={`rounded-xl overflow-hidden bg-white border transition ${flash === s.id ? "enter border-accent ring-2 ring-accent/40" : "border-black/10"}`}>
                 <Link href={`/concept/${s.concepts?.slug ?? ""}`}>
                   <SignVideo sign={s} />
                   <div className="p-2.5 text-sm flex items-center gap-2">

@@ -1,15 +1,22 @@
 @import "tailwindcss";
 
+/* Palette in OKLCH so equal lightness looks equal. */
 :root {
-  --background: #f7f5f0;
-  --foreground: #16161a;
-  --accent: #2f4cdd;
+  --background: oklch(0.975 0.006 85);
+  --foreground: oklch(0.2 0.01 280);
+  --accent: oklch(0.52 0.2 268);
+  --surface: oklch(1 0 0);
+  /* Alpha borders blend into any background. */
+  --border: rgb(0 0 0 / 0.1);
+  /* Lets height: auto animate (accordions / <details>). */
+  interpolate-size: allow-keywords;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-accent: var(--accent);
+  --color-surface: var(--surface);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
@@ -23,4 +30,71 @@ body {
 :focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: 2px;
+}
+
+/* ───── Motion rules ───── */
+
+/* Entrances: from scale 0.97 + opacity 0, never from scale 0. Transform/opacity only. */
+@keyframes enter {
+  from { opacity: 0; scale: 0.97; }
+  to   { opacity: 1; scale: 1; }
+}
+.enter { animation: enter 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.enter-stagger > * { animation: enter 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.enter-stagger > *:nth-child(2) { animation-delay: 40ms; }
+.enter-stagger > *:nth-child(3) { animation-delay: 80ms; }
+.enter-stagger > *:nth-child(4) { animation-delay: 120ms; }
+.enter-stagger > *:nth-child(n + 5) { animation-delay: 160ms; }
+
+/* Buttons: press to 0.97, 150ms ease-out. */
+button, .btn {
+  transition: scale 150ms ease-out, background-color 150ms ease-out, opacity 150ms ease-out;
+}
+button:not(:disabled):active, .btn:active { scale: 0.97; }
+
+/* Validation errors: shake + red, like a wrong password. */
+@keyframes shake {
+  0%, 100% { translate: 0; }
+  17% { translate: -10px; } 33% { translate: 10px; } 50% { translate: -6px; }
+  67% { translate: 6px; } 83% { translate: -3px; }
+}
+.shake { animation: shake 360ms ease-out; }
+
+/* Stepping through a sign sequence: slide in from the direction of travel, no crossfade. */
+@keyframes slide-from-right { from { translate: 24px 0; opacity: 0; } to { translate: 0; opacity: 1; } }
+@keyframes slide-from-left  { from { translate: -24px 0; opacity: 0; } to { translate: 0; opacity: 1; } }
+.step-next { animation: slide-from-right 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.step-prev { animation: slide-from-left 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+
+/* Accordions: <details> animate to height: auto thanks to interpolate-size. */
+details::details-content {
+  block-size: 0;
+  overflow: hidden;
+  transition: block-size 250ms ease-out, content-visibility 250ms allow-discrete;
+}
+details[open]::details-content { block-size: auto; }
+
+/* Icon swaps: blur the outgoing icon as it fades. */
+.icon-swap { transition: opacity 150ms ease-out, filter 150ms ease-out, scale 150ms ease-out; }
+.icon-swap[data-out="true"] { opacity: 0; filter: blur(4px); scale: 0.9; }
+
+/* Horizontal scrollers: fade the edges instead of hard-clipping. */
+.fade-edges {
+  mask-image: linear-gradient(90deg, transparent, black 6%, black 94%, transparent);
+}
+
+/* Gradients interpolated in OKLCH so they don't go grey in the middle. */
+.text-gradient {
+  background: linear-gradient(90deg in oklch, var(--accent), oklch(0.65 0.2 30));
+  background-clip: text;
+  color: transparent;
+}
+.scrim { background: linear-gradient(to top in oklch, rgb(0 0 0 / 0.85), transparent); }
+
+/* Bigger hit areas than the visible target (Fitts's law). */
+.hit { position: relative; }
+.hit::after { content: ""; position: absolute; inset: -8px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
 }

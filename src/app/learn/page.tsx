@@ -207,17 +207,20 @@ export default function LearnPage() {
           common norms. Individuals differ, so follow the person&apos;s lead.
         </p>
         <div className="mt-5 grid gap-4 sm:grid-cols-2">
-          {CULTURE_TIPS.map((group) => (
-            <div key={group.category} className={card}>
-              <h3 className={h3}>
-                <span className="text-accent">{group.category}</span>
-              </h3>
+          {CULTURE_TIPS.map((group, i) => (
+            <details key={group.category} className={`${card} group`} open={i < 2}>
+              <summary className="cursor-pointer list-none flex items-center gap-2">
+                <h3 className={h3}>
+                  <span className="text-accent">{group.category}</span>
+                </h3>
+                <span aria-hidden className="ml-auto text-black/40 transition-[rotate] duration-200 group-open:rotate-45">＋</span>
+              </summary>
               <ul className="mt-3 list-disc space-y-2 pl-5 text-sm text-black/70">
                 {group.tips.map((tip) => (
                   <li key={tip}>{tip}</li>
                 ))}
               </ul>
-            </div>
+            </details>
           ))}
         </div>
       </section>

@@ -16,18 +16,18 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en">
-      <body className={`${geistSans.variable} ${geistMono.variable} antialiased min-h-screen`}>
+      <body className={`${geistSans.variable} ${geistMono.variable} antialiased min-h-dvh`}>
         <header className="border-b border-black/10 bg-white/70 backdrop-blur sticky top-0 z-10">
           <nav className="mx-auto max-w-6xl flex items-center gap-6 px-5 h-14">
             <Link href="/" className="font-semibold tracking-tight text-lg flex items-center gap-2">
               <span aria-hidden className="text-2xl">🤟</span> SignBridge
             </Link>
-            <div className="flex gap-4 text-sm ml-auto items-center overflow-x-auto whitespace-nowrap">
+            <div className="flex gap-4 text-sm ml-auto items-center overflow-x-auto whitespace-nowrap fade-edges sm:[mask-image:none] px-2">
               <Link href="/" className="hover:text-accent">Translate</Link>
               <Link href="/camera" className="hover:text-accent">Camera</Link>
               <Link href="/coverage" className="hover:text-accent">Coverage</Link>
               <Link href="/learn" className="hover:text-accent">Deaf culture</Link>
-              <Link href="/contribute" className="rounded-full bg-accent text-white px-4 py-1.5 hover:opacity-90">
+              <Link href="/contribute" className="btn rounded-full bg-accent text-white px-4 py-1.5 hover:opacity-90">
                 Contribute a sign
               </Link>
             </div>
@@ -38,7 +38,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
             Supabase is not configured: set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY.
           </div>
         )}
-        <main className="mx-auto max-w-6xl px-5 py-8">{children}</main>
+        <main className="mx-auto max-w-6xl px-5 py-8 enter">{children}</main>
         <footer className="mx-auto max-w-6xl px-5 py-10 text-xs text-black/50">
           Signs are contributed by the community under CC BY 4.0 and verified by votes. Sign languages have their own
           grammar: word-by-word results are a gloss, not a full translation. Built on Supabase.
