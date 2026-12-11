@@ -48,8 +48,9 @@ export function toFrame(res: HandLandmarkerResult): Frame | null {
   if (!res.landmarks?.length) return null;
   const hands = [...res.landmarks].sort((a, b) => a[0].x - b[0].x);
   const out = new Array(FEATURE_LEN).fill(0);
-  // Single hand: place it in the slot matching its side of the image.
-  const slots = hands.length === 1 ? [hands[0][0].x < 0.5 ? 0 : 1] : [0, 1];
+  // A single hand always goes in slot 0 (it used to depend on which half of the frame it was in,
+  // which made one-handed signs flip between slots mid-sign). Two hands: sorted left to right.
+  const slots = [0, 1];
   hands.slice(0, 2).forEach((lm, i) => {
     const base = slots[i] * PER_HAND;
     const w = lm[0];
@@ -93,25 +94,48 @@ function mirror(seq: Sequence): Sequence {
   });
 }
 
-function dist(a: Sequence, b: Sequence) {
-  let total = 0;
-  for (let i = 0; i < a.length; i++) {
-    let d = 0;
-    for (let k = 0; k < FEATURE_LEN; k++) d += (a[i][k] - b[i][k]) ** 2;
-    total += Math.sqrt(d);
+function frameDist(a: Frame, b: Frame) {
+  let d = 0;
+  for (let k = 0; k < FEATURE_LEN; k++) d += (a[k] - b[k]) ** 2;
+  return Math.sqrt(d);
+}
+
+const isEmpty = (fr: Frame, slot: number) => {
+  for (let k = slot * PER_HAND; k < (slot + 1) * PER_HAND; k++) if (fr[k] !== 0) return false;
+  return true;
+};
+
+/** Canonical form: a lone hand always sits in slot 0 (also fixes recordings made before that rule). */
+function canon(seq: Sequence): Sequence {
+  return seq.map((fr) => (isEmpty(fr, 0) && !isEmpty(fr, 1) ? [...fr.slice(PER_HAND), ...fr.slice(0, PER_HAND)] : fr));
+}
+
+/** Dynamic time warping with a small band: tolerates signing a bit faster or slower. */
+function dist(a: Sequence, b: Sequence, band = 3) {
+  const n = a.length;
+  const m = b.length;
+  const D: number[][] = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(Infinity));
+  D[0][0] = 0;
+  for (let i = 1; i <= n; i++) {
+    for (let j = Math.max(1, i - band); j <= Math.min(m, i + band); j++) {
+      D[i][j] = frameDist(a[i - 1], b[j - 1]) + Math.min(D[i - 1][j], D[i][j - 1], D[i - 1][j - 1]);
+    }
   }
-  return total / a.length;
+  return D[n][m] / n;
 }
 
 export type Template<T> = { item: T; seq: Sequence };
 
 /** Nearest-neighbour match against recorded signs (also tries the mirrored signer). */
 export function classify<T>(seq: Sequence, templates: Template<T>[], k = 3) {
-  const q = resample(seq);
-  const qm = mirror(q);
+  const q = canon(resample(seq));
+  const qm = canon(mirror(q));
   return templates
     .filter((t) => t.seq?.length === SEQ_LEN)
-    .map((t) => ({ item: t.item, distance: Math.min(dist(q, t.seq), dist(qm, t.seq)) }))
+    .map((t) => {
+      const ts = canon(t.seq);
+      return { item: t.item, distance: Math.min(dist(q, ts), dist(qm, ts)) };
+    })
     .sort((a, b) => a.distance - b.distance)
     .slice(0, k);
 }

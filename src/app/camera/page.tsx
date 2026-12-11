@@ -71,7 +71,9 @@ export default function CameraPage() {
         const emit = () => {
           if (buf.length >= MIN_FRAMES) {
             const [best, ...rest] = classify(buf, tplRef.current, 3);
-            const ok = best && best.distance <= thrRef.current;
+            // Reject near-ties between different signs instead of guessing (margin test).
+            const runnerUp = rest.find((r) => r.item.english !== best?.item.english);
+            const ok = !!best && best.distance <= thrRef.current && (!runnerUp || runnerUp.distance / best.distance > 1.08);
             setWords((w) => [
               ...w.slice(-30),
               { item: ok ? best.item : null, distance: best?.distance ?? Infinity, alts: ok ? rest.map((r) => r.item.gloss) : [best, ...rest].filter(Boolean).map((r) => r.item.gloss), at: Date.now() },
@@ -211,7 +213,7 @@ export default function CameraPage() {
                   <span className="text-[10px] text-black/40">d={w.distance.toFixed(2)}</span>
                 </>
               ) : (
-                <>? <span className="text-[10px]">(closest: {w.alts[0] ?? "none"})</span></>
+                <>? <span className="text-[10px]">(close call: {w.alts.slice(0, 2).join(" or ") || "none"})</span></>
               )}
             </li>
           ))}
