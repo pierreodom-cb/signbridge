@@ -12,12 +12,16 @@ export function loadHandLandmarker() {
   loading ??= (async () => {
     const { FilesetResolver, HandLandmarker } = await import("@mediapipe/tasks-vision");
     const fileset = await FilesetResolver.forVisionTasks(WASM);
-    return HandLandmarker.createFromOptions(fileset, {
-      baseOptions: { modelAssetPath: MODEL, delegate: "GPU" },
-      runningMode: "VIDEO",
-      numHands: 2,
-    });
+    const make = (delegate: "GPU" | "CPU") =>
+      HandLandmarker.createFromOptions(fileset, {
+        baseOptions: { modelAssetPath: MODEL, delegate },
+        runningMode: "VIDEO",
+        numHands: 2,
+      });
+    // Some phones (older iOS Safari) can't create a GPU context: fall back to CPU.
+    return make("GPU").catch(() => make("CPU"));
   })();
+  loading.catch(() => (loading = null)); // allow a retry after a network failure
   return loading;
 }
 

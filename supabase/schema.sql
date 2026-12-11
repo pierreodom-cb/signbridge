@@ -161,3 +161,35 @@ end $$;
 -- ───────────── Recognition: hand-landmark fingerprint of each recording ─────────────
 -- 16 frames × 88 numbers (two hands × 21 landmarks, normalised), captured in the browser with MediaPipe.
 alter table public.signs add column if not exists landmarks jsonb;
+
+-- ───────────── Storage: users can read/delete their own files ─────────────
+create policy "users delete own files" on storage.objects
+  for delete to authenticated
+  using (bucket_id = 'sign-videos' and (storage.foldername(name))[1] = (select auth.uid())::text);
+create policy "users read own files" on storage.objects
+  for select to authenticated
+  using (bucket_id = 'sign-videos' and (storage.foldername(name))[1] = (select auth.uid())::text);
+
+-- ───────────── Abuse limits ─────────────
+update storage.buckets set file_size_limit = 10485760 where id = 'sign-videos';
+
+drop policy if exists "contributors add signs" on public.signs;
+create policy "contributors add signs" on public.signs
+  for insert to authenticated
+  with check (
+    contributor_id = (select auth.uid())
+    and status = 'pending' and score = 0
+    and landmarks is not null
+    and jsonb_typeof(landmarks) = 'array'
+    and jsonb_array_length(landmarks) = 16
+    and video_path like (select auth.uid())::text || '/%'
+    and char_length(gloss) between 1 and 60
+  );
+
+alter table public.signs add constraint signs_text_lengths check (
+  char_length(coalesce(notes, '')) <= 500
+  and char_length(coalesce(variant, '')) <= 80
+  and char_length(coalesce(contributor_name, '')) <= 60
+  and char_length(coalesce(handshape, '') || coalesce(location, '') || coalesce(movement, '')) <= 240
+);
+alter table public.concepts add constraint concepts_english_length check (char_length(english) between 1 and 60);

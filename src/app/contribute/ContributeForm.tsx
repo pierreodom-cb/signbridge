@@ -50,6 +50,7 @@ export default function ContributeForm() {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!recording) return fail("Record the sign first.");
+    if (recording.landmarks.length !== 16) return fail("No hands were detected in that take. Keep both hands in frame and record again.");
     if (!conceptText.trim()) return fail("Pick or type a meaning.");
     setIsError(false);
     setBusy(true);
@@ -63,8 +64,12 @@ export default function ContributeForm() {
           .insert({ slug: slugify(conceptText), english: conceptText.trim().toLowerCase(), category: "community" })
           .select()
           .single();
-        if (error) throw error;
-        concept = data as Concept;
+        if (error?.code === "23505") {
+          // Same slug already exists (e.g. "Thank-you" vs "thank you"): reuse it.
+          const { data: existing } = await supabase.from("concepts").select("*").eq("slug", slugify(conceptText)).single();
+          concept = existing as Concept;
+        } else if (error) throw error;
+        else concept = data as Concept;
         setConcepts((cs) => [...cs, concept!]);
       }
       setStatus("Uploading video to Supabase Storage…");
@@ -121,7 +126,7 @@ export default function ContributeForm() {
       <div className="flex flex-col gap-3 rounded-[32px] bg-surface border border-black/10 p-5">
         <label className="text-sm font-medium">
           Meaning (English)
-          <input list="concepts" value={conceptText} onChange={(e) => { setConceptText(e.target.value); setGloss(e.target.value.toUpperCase().replace(/\s+/g, "-")); }} className={input} placeholder="hello, thank you, doctor…" />
+          <input list="concepts" value={conceptText} onChange={(e) => { setConceptText(e.target.value); setGloss(e.target.value.toUpperCase().replace(/\s+/g, "-")); }} className={input} placeholder="hello, thank you, doctor…" maxLength={60} />
           <datalist id="concepts">
             {concepts.map((c) => <option key={c.id} value={c.english}>{c.aliases.slice(0, 4).join(", ")}</option>)}
           </datalist>
@@ -135,26 +140,26 @@ export default function ContributeForm() {
           </label>
           <label className="text-sm font-medium">
             Gloss
-            <input value={gloss} onChange={(e) => setGloss(e.target.value)} className={`${input} font-mono uppercase`} placeholder="THANK-YOU" />
+            <input value={gloss} onChange={(e) => setGloss(e.target.value)} className={`${input} font-mono uppercase`} placeholder="THANK-YOU" maxLength={60} />
           </label>
         </div>
         <label className="text-sm font-medium">
           Regional variant <span className="text-black/40 font-normal">(optional)</span>
-          <input value={variant} onChange={(e) => setVariant(e.target.value)} className={input} placeholder="e.g. Texas, Black ASL, Montréal" />
+          <input value={variant} onChange={(e) => setVariant(e.target.value)} className={input} placeholder="e.g. Texas, Black ASL, Montréal" maxLength={80} />
         </label>
         <div className="grid grid-cols-3 gap-3">
-          <label className="text-sm font-medium">Handshape<input value={handshape} onChange={(e) => setHandshape(e.target.value)} className={input} placeholder="flat B" /></label>
-          <label className="text-sm font-medium">Location<input value={location} onChange={(e) => setLocation(e.target.value)} className={input} placeholder="chin" /></label>
-          <label className="text-sm font-medium">Movement<input value={movement} onChange={(e) => setMovement(e.target.value)} className={input} placeholder="out, down" /></label>
+          <label className="text-sm font-medium">Handshape<input value={handshape} onChange={(e) => setHandshape(e.target.value)} className={input} placeholder="flat B" maxLength={80} /></label>
+          <label className="text-sm font-medium">Location<input value={location} onChange={(e) => setLocation(e.target.value)} className={input} placeholder="chin" maxLength={80} /></label>
+          <label className="text-sm font-medium">Movement<input value={movement} onChange={(e) => setMovement(e.target.value)} className={input} placeholder="out, down" maxLength={80} /></label>
         </div>
         <label className="text-sm font-medium">
           Notes <span className="text-black/40 font-normal">(facial grammar, usage, cultural context)</span>
-          <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} className={input} />
+          <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} className={input} maxLength={500} />
         </label>
         <div className="grid grid-cols-2 gap-3 items-end">
           <label className="text-sm font-medium">
             Your name <span className="text-black/40 font-normal">(credit)</span>
-            <input value={name} onChange={(e) => setName(e.target.value)} className={input} />
+            <input value={name} onChange={(e) => setName(e.target.value)} className={input} maxLength={60} />
           </label>
           <label className="text-sm flex items-center gap-2 pb-2">
             <input type="checkbox" checked={deaf} onChange={(e) => setDeaf(e.target.checked)} className="w-4 h-4" />

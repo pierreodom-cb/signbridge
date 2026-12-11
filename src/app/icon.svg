@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3d4fd6"/>
+      <stop offset="1" stop-color="#c2447a"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#g)"/>
+  <!-- Two hands bridged: an arc joining two open palms -->
+  <path d="M14 42 C 22 22, 42 22, 50 42" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/>
+  <circle cx="14" cy="45" r="6" fill="#fff"/>
+  <circle cx="50" cy="45" r="6" fill="#fff"/>
+  <path d="M12 38 v-9 M16 37 v-11 M20 39 v-8" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
+  <path d="M44 39 v-8 M48 37 v-11 M52 38 v-9" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
+</svg>

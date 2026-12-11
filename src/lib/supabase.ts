@@ -1,16 +1,13 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
-const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+// The project URL and publishable key are public by design (RLS protects the data),
+// so they ship as defaults: a deploy works even if the env vars were not set at build time.
+const url = process.env.NEXT_PUBLIC_SUPABASE_URL || "https://riqbixzbeanladzhtuwh.supabase.co";
+const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "sb_publishable_ITnqCTgYnnhlBlHOLaCD3A_3r_GjJvp";
 
 export const isConfigured = Boolean(url && key);
 
-// Placeholder values keep `next build` working before env vars are set;
-// the UI shows a setup banner instead of making requests.
-export const supabase: SupabaseClient = createClient(
-  url ?? "https://placeholder.supabase.co",
-  key ?? "placeholder-anon-key",
-);
+export const supabase: SupabaseClient = createClient(url, key);
 
 export const BUCKET = "sign-videos";
 

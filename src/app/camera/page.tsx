@@ -66,6 +66,10 @@ export default function CameraPage() {
         let gone = 0;
         let held = false;
         let last = -1;
+        let shown: "waiting" | "signing" = "waiting";
+        const show = (s: "waiting" | "signing") => {
+          if (s !== shown) setState((shown = s));
+        };
         const emit = () => {
           if (buf.length >= MIN_FRAMES) {
             const [best, ...rest] = classify(buf, tplRef.current, 3);
@@ -96,20 +100,20 @@ export default function CameraPage() {
               }
               if (!held) {
                 buf.push(f);
-                setState("signing");
+                show("signing");
                 // A pause (hands held still) after real movement ends the sign.
                 if (still >= STILL_FRAMES && buf.length > STILL_FRAMES + MIN_FRAMES) {
                   buf = buf.slice(0, -STILL_FRAMES + 2);
                   emit();
                   held = true;
-                  setState("waiting");
+                  show("waiting");
                 }
               }
             } else if (++gone === GONE_FRAMES) {
               emit();
               prev = null;
               held = false;
-              setState("waiting");
+              show("waiting");
             }
           }
           raf = requestAnimationFrame(loop);

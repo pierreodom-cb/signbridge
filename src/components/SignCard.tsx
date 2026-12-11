@@ -51,8 +51,10 @@ export default function SignCard({ sign, language }: { sign: Sign; language?: Si
     // Optimistic: respond instantly (Doherty threshold), reconcile with the server after.
     setScore((s) => s + value);
     try {
-      await ensureUser();
-      const { error } = await supabase.from("sign_votes").upsert({ sign_id: sign.id, value });
+      const user = await ensureUser();
+      const { error } = await supabase
+        .from("sign_votes")
+        .upsert({ sign_id: sign.id, user_id: user.id, value }, { onConflict: "sign_id,user_id" });
       if (error) throw error;
       const { data } = await supabase.from("signs").select("score,status").eq("id", sign.id).single();
       if (data) {

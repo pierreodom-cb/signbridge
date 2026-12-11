@@ -91,7 +91,7 @@ export default function Recorder({ onRecorded }: { onRecorded: (r: Recording | n
       const blob = new Blob(chunks, { type: mime });
       setPreview(URL.createObjectURL(blob));
       setPhase("done");
-      onRecorded({ blob, mime, landmarks: resample(frames.current) });
+      onRecorded({ blob, mime, landmarks: frames.current.length >= 8 ? resample(frames.current) : [] });
     };
     frames.current = [];
     setHandsSeen(0);
