@@ -27,6 +27,8 @@ export type Concept = {
   english: string;
   category: string;
   aliases: string[];
+  label_fr?: string | null;
+  label_es?: string | null;
 };
 
 export type Sign = {
@@ -40,6 +42,9 @@ export type Sign = {
   movement: string | null;
   notes: string | null;
   video_path: string | null;
+  video_url?: string | null;
+  attribution?: string | null;
+  landmarks?: unknown;
   source_url: string | null;
   license: string;
   contributor_name: string | null;
@@ -52,6 +57,11 @@ export type Sign = {
 export function videoUrl(path: string | null) {
   if (!path) return null;
   return supabase.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
+}
+
+/** Video for a sign: an openly licensed external clip, or a community upload in Storage. */
+export function signVideoSrc(sign: Pick<Sign, "video_path" | "video_url">) {
+  return sign.video_url || videoUrl(sign.video_path);
 }
 
 /** Signs in anonymously on first contribution or vote (needs "Allow anonymous sign-ins" in Supabase Auth settings). */

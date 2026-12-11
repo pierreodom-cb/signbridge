@@ -76,7 +76,7 @@ export default function CameraPage() {
             const ok = best && best.distance <= thrRef.current;
             setWords((w) => [
               ...w.slice(-30),
-              { item: ok ? best.item : null, distance: best?.distance ?? Infinity, alts: rest.map((r) => r.item.gloss), at: Date.now() },
+              { item: ok ? best.item : null, distance: best?.distance ?? Infinity, alts: ok ? rest.map((r) => r.item.gloss) : [best, ...rest].filter(Boolean).map((r) => r.item.gloss), at: Date.now() },
             ]);
           }
           buf = [];
@@ -132,6 +132,8 @@ export default function CameraPage() {
   }, [on, facing]);
 
   const sentence = words.filter((w) => w.item).map((w) => w.item!.english).join(" ");
+  const lastWord = words[words.length - 1];
+  const recent = lastWord && Date.now() - lastWord.at < 2500 ? lastWord : null;
 
   function speak() {
     if (!sentence) return;
@@ -160,13 +162,26 @@ export default function CameraPage() {
           </button>
         )}
         {on && (
+          <div className="absolute top-3 right-3 rounded-full bg-black/60 text-white text-xs px-3 py-1">
+            {templates.length} signs learned
+          </div>
+        )}
+        {on && (
           <div className="absolute top-3 left-3 rounded-full bg-black/60 text-white text-xs px-3 py-1">
             {state === "signing" ? "● watching sign…" : "○ waiting for hands"}
           </div>
         )}
         <div className="absolute bottom-0 inset-x-0 p-4 bg-gradient-to-t from-black/90 to-transparent text-white min-h-24 flex items-end">
           <p className="text-2xl font-medium leading-snug" aria-live="polite">
-            {sentence || <span className="text-white/50 text-base">Captions appear here</span>}
+            {sentence || (
+              <span className="text-white/60 text-base">
+                {templates.length === 0
+                  ? "The camera hasn't learned any signs yet. Record signs on Contribute, or tap “Teach the camera” on the home page."
+                  : recent && !recent.item
+                    ? `Saw a sign, but no confident match (closest: ${recent.alts[0] ?? "none"}). Try loosening the strictness slider.`
+                    : "Sign, then pause or lower your hands: captions appear here"}
+              </span>
+            )}
           </p>
         </div>
       </div>

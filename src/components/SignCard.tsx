@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ensureUser, supabase, videoUrl, type Sign, type SignLanguage } from "@/lib/supabase";
+import { ensureUser, signVideoSrc, supabase, type Sign, type SignLanguage } from "@/lib/supabase";
 
 const STATUS_STYLE: Record<Sign["status"], string> = {
   verified: "bg-emerald-100 text-emerald-800",
@@ -18,7 +18,7 @@ export function StatusBadge({ status }: { status: Sign["status"] }) {
 }
 
 export function SignVideo({ sign, className = "" }: { sign: Sign; className?: string }) {
-  const src = videoUrl(sign.video_path);
+  const src = signVideoSrc(sign);
   if (!src) {
     return (
       <div className={`aspect-video bg-slate-200 grid place-items-center text-slate-500 text-sm ${className}`}>
@@ -105,7 +105,7 @@ export default function SignCard({ sign, language }: { sign: Sign; language?: Si
         </div>
         {err && <p key={err} className="shake text-xs text-rose-700">{err}</p>}
         <p className="text-[11px] text-black/40">
-          {sign.contributor_name ? `by ${sign.contributor_name} · ` : ""}
+          {sign.attribution ? `${sign.attribution} · ` : sign.contributor_name ? `by ${sign.contributor_name} · ` : ""}
           {sign.license}
           {sign.source_url && (<> · <a href={sign.source_url} className="underline" target="_blank" rel="noreferrer">source</a></>)}
         </p>

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { supabase, videoUrl, type Concept, type Sign } from "@/lib/supabase";
+import { signVideoSrc, supabase, type Concept, type Sign } from "@/lib/supabase";
 import { useLanguages } from "@/lib/useLanguages";
 import { StatusBadge } from "./SignCard";
 import { toAslGloss } from "@/lib/asl";
@@ -99,7 +99,7 @@ export default function Translator() {
   }, [languages.length, target]);
 
   const playable = (tokens ?? []).filter(
-    (t): t is Extract<Token, { kind: "concept" }> => t.kind === "concept" && !!t.sign?.video_path,
+    (t): t is Extract<Token, { kind: "concept" }> => t.kind === "concept" && !!t.sign && !!signVideoSrc(t.sign),
   );
   const current = playable[playing % Math.max(playable.length, 1)];
   const lang = byCode[target];
@@ -187,7 +187,7 @@ export default function Translator() {
             <video
               ref={videoRef}
               key={current.sign.id}
-              src={videoUrl(current.sign.video_path)!}
+              src={signVideoSrc(current.sign)!}
               autoPlay
               muted
               playsInline

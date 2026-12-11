@@ -1,6 +1,7 @@
 import Translator from "@/components/Translator";
 import LiveFeed from "@/components/LiveFeed";
 import Stats from "@/components/Stats";
+import TranslationCarousel from "@/components/TranslationCarousel";
 
 export default function Home() {
   return (
@@ -17,6 +18,7 @@ export default function Home() {
         </p>
       </section>
       <Translator />
+      <TranslationCarousel />
       <Stats />
       <LiveFeed />
     </div>
