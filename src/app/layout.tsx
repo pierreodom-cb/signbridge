@@ -24,7 +24,9 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
             </Link>
             <div className="flex gap-5 text-sm ml-auto">
               <Link href="/" className="hover:text-accent">Translate</Link>
+              <Link href="/camera" className="hover:text-accent">Camera</Link>
               <Link href="/coverage" className="hover:text-accent">Coverage</Link>
+              <Link href="/learn" className="hover:text-accent">Deaf culture</Link>
               <Link href="/contribute" className="rounded-full bg-accent text-white px-4 py-1.5 hover:opacity-90">
                 Contribute a sign
               </Link>
