@@ -158,3 +158,7 @@ begin
   alter publication supabase_realtime add table public.signs;
 exception when duplicate_object then null;
 end $$;
+
+-- ───────────── Recognition: hand-landmark fingerprint of each recording ─────────────
+-- 16 frames × 88 numbers (two hands × 21 landmarks, normalised), captured in the browser with MediaPipe.
+alter table public.signs add column if not exists landmarks jsonb;
