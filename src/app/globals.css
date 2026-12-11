@@ -85,9 +85,13 @@ details[open]::details-content { block-size: auto; }
 
 /* Gradients interpolated in OKLCH so they don't go grey in the middle. */
 .text-gradient {
-  background: linear-gradient(90deg in oklch, var(--accent), oklch(0.65 0.2 30));
+  background-image: linear-gradient(90deg in oklch, var(--accent), oklch(0.65 0.2 30));
+  -webkit-background-clip: text;
   background-clip: text;
+  -webkit-text-fill-color: transparent;
   color: transparent;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 .scrim { background: linear-gradient(to top in oklch, rgb(0 0 0 / 0.85), transparent); }
 
