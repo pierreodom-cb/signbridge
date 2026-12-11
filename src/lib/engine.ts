@@ -21,6 +21,9 @@ export type RawFrame = { h: number[][]; b: number[] | null; ar: number };
 export type Sequence = number[][];
 export type Mode = "full" | "legacy";
 export type Features = { full: Sequence | null; legacy: Sequence };
+/** Camera angle of a take: facing the camera, or turned 90° (profile) so handshape depth and the hand's
+ *  distance from the body are visible. */
+export type View = "front" | "side";
 
 export const SEQ_LEN = 16;
 export const FEATURE_VERSION = 2;
@@ -45,6 +48,33 @@ const median = (xs: number[]) => {
   const m = s.length >> 1;
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 };
+
+// ───────────────────────── Body geometry ─────────────────────────
+
+/** Shoulder width ÷ nose-to-shoulder-line height for a signer facing the camera (measured: 1.76–2.25). */
+export const BODY_RATIO = 1.95;
+
+/** How square-on the signer is: ~1 facing the camera, ~0 turned 90°. Shoulders shrink with the turn, the
+ *  neck height doesn't. */
+export function facing(b: number[], ar: number) {
+  const sw = Math.hypot((b[0] - b[2]) * ar, b[1] - b[3]);
+  const neck = Math.abs(b[5] - (b[1] + b[3]) / 2);
+  return neck > 1e-3 ? sw / (BODY_RATIO * neck) : 1;
+}
+
+/** Body scale that survives turning: shoulder width, or the neck-height estimate of it when turned. */
+function bodyScale(b: number[], ar: number) {
+  const sw = Math.hypot((b[0] - b[2]) * ar, b[1] - b[3]);
+  const neck = Math.abs(b[5] - (b[1] + b[3]) / 2);
+  return Math.max(sw, 0.9 * BODY_RATIO * neck);
+}
+
+export function estimateView(raw: RawFrame[]): View | "angled" | null {
+  const f = raw.filter((x) => x.b).map((x) => facing(x.b!, x.ar || 1));
+  if (!f.length) return null;
+  const m = median(f);
+  return m > 0.75 ? "front" : m < 0.5 ? "side" : "angled";
+}
 
 // ───────────────────────── Raw frame utilities ─────────────────────────
 
@@ -214,13 +244,13 @@ export function featurize(raw: RawFrame[], mode: Mode = "full"): Sequence {
   const useZ = mode === "full";
   const arOf = (f: RawFrame) => (mode === "full" ? f.ar || 1 : 1);
 
-  // Body frame: median shoulder midpoint and width over the clip (robust to missed detections).
+  // Body frame: median shoulder midpoint and body scale over the clip (robust to missed detections).
+  // Turned 90°, the shoulder midpoint is the torso line and x measures how far the hand is from the body.
   let origin: [number, number] = [0.5 * arOf(frames[0]), 0.55];
   let scale = 0.3 * arOf(frames[0]);
   if (mode === "full") {
     const bodies = frames.filter((f) => f.b);
-    const widths = bodies.map((f) => Math.hypot((f.b![0] - f.b![2]) * arOf(f), f.b![1] - f.b![3]));
-    const w = median(widths);
+    const w = median(bodies.map((f) => bodyScale(f.b!, arOf(f))));
     if (bodies.length && w > 0.05) {
       origin = [median(bodies.map((f) => ((f.b![0] + f.b![2]) / 2) * arOf(f))), median(bodies.map((f) => (f.b![1] + f.b![3]) / 2))];
       scale = w;
@@ -279,21 +309,27 @@ const W = (() => {
  *  non-dominant hand is flaky at the frame edge, so it costs less. Missing hands' features are not compared. */
 const MISSING = [3, 1.2];
 
-function frameDist(a: number[], b: number[]) {
-  let d = 0;
-  for (let hnd = 0; hnd < 2; hnd++) {
-    const s = hnd * PER_HAND;
-    const pa = a[s] > 0.5;
-    const pb = b[s] > 0.5;
-    if (pa && pb) {
-      for (let k = s; k < s + PER_HAND; k++) {
-        const x = a[k] - b[k];
-        d += W[k] * x * x;
-      }
-    } else if (pa !== pb) d += MISSING[hnd];
-  }
-  return Math.sqrt(d);
+type FrameDist = (a: number[], b: number[]) => number;
+
+function weightedFrameDist(w: Float64Array, missing: number[]): FrameDist {
+  return (a, b) => {
+    let d = 0;
+    for (let hnd = 0; hnd < 2; hnd++) {
+      const s = hnd * PER_HAND;
+      const pa = a[s] > 0.5;
+      const pb = b[s] > 0.5;
+      if (pa && pb) {
+        for (let k = s; k < s + PER_HAND; k++) {
+          const x = a[k] - b[k];
+          d += w[k] * x * x;
+        }
+      } else if (pa !== pb) d += missing[hnd];
+    }
+    return Math.sqrt(d);
+  };
 }
+
+const frameDist = weightedFrameDist(W, MISSING);
 
 /** Frames that may be skipped at either end: recordings include raising and lowering the hands, live clips
  *  are cut wherever the signer paused. */
@@ -301,7 +337,7 @@ const SKIP = 3;
 
 /** Open-ended dynamic time warping with a Sakoe–Chiba band: tolerates faster/slower signing and
  *  different start/end points. Returns the mean cost per matched frame (+ a small cost per skipped frame). */
-export function dtw(a: Sequence, b: Sequence, band = 4) {
+export function dtw(a: Sequence, b: Sequence, band = 4, fd: FrameDist = frameDist) {
   const n = a.length;
   const m = b.length;
   if (!n || !m) return Infinity;
@@ -315,7 +351,7 @@ export function dtw(a: Sequence, b: Sequence, band = 4) {
       let bl = L[i - 1][j - 1];
       if (D[i - 1][j] < best) [best, bl] = [D[i - 1][j], L[i - 1][j]];
       if (D[i][j - 1] < best) [best, bl] = [D[i][j - 1], L[i][j - 1]];
-      D[i][j] = frameDist(a[i - 1], b[j - 1]) + best;
+      D[i][j] = fd(a[i - 1], b[j - 1]) + best;
       L[i][j] = bl + 1;
     }
   }
@@ -407,6 +443,7 @@ export type Template<T> = {
   signer: string | null;
   verified: boolean;
   personal?: boolean;
+  view?: View;
   raw: RawFrame[] | null;
   feats: Features;
   /** Cropped views of the take (without the hands rising / lowering), matched against live clips. */
@@ -435,6 +472,7 @@ export function makeTemplate<T>(t: {
   signer: string | null;
   verified: boolean;
   personal?: boolean;
+  view?: View;
   raw?: RawFrame[] | null;
   legacy?: number[][] | null;
 }): Template<T> | null {
@@ -455,6 +493,7 @@ export function makeTemplate<T>(t: {
 
 export type Variant<T> = {
   concept: string;
+  view: View;
   members: Template<T>[];
   tolerance: number;
   spread: number;
@@ -504,12 +543,18 @@ export function buildModel<T>(templates: Template<T>[]): Model<T> {
   };
   const D = (i: number, j: number) => raw[i][j].d / scale[raw[i][j].mode];
 
-  // Group by meaning, then average-linkage clustering into variants.
+  // Group by meaning and camera angle (front and side takes are never merged), then average-linkage
+  // clustering into forms.
   const groups = new Map<string, number[]>();
-  templates.forEach((t, i) => groups.set(t.concept, [...(groups.get(t.concept) ?? []), i]));
+  templates.forEach((t, i) => {
+    const key = `${t.concept}|${t.view ?? "front"}`;
+    groups.set(key, [...(groups.get(key) ?? []), i]);
+  });
   const variants: Variant<T>[] = [];
   const rand = rng(7);
-  for (const [concept, idx] of groups) {
+  for (const idx of groups.values()) {
+    const concept = templates[idx[0]].concept;
+    const view = templates[idx[0]].view ?? "front";
     let clusters = idx.map((i) => [i]);
     for (;;) {
       let best = Infinity;
@@ -559,7 +604,7 @@ export function buildModel<T>(templates: Template<T>[]): Model<T> {
       let other = Infinity;
       for (const i of c) for (let j = 0; j < n; j++) if (templates[j].concept !== concept) other = Math.min(other, D(i, j));
       if (other < Infinity) tol = Math.max(0.3, Math.min(tol, 0.9 * other));
-      variants.push({ concept, members: c.map((i) => templates[i]), tolerance: tol, spread, signers, verified });
+      variants.push({ concept, view, members: c.map((i) => templates[i]), tolerance: tol, spread, signers, verified });
     }
   }
   const byConcept = new Map<string, Variant<T>[]>();
@@ -578,6 +623,9 @@ export type Candidate<T> = {
   signers: number;
   verified: boolean;
   personal: boolean;
+  view: View;
+  /** Set when a learned contrast picked this one over a sign it's often confused with. */
+  resolvedBy?: Aspect;
 };
 
 export function classify<T>(model: Model<T>, q: Features, k = 5): Candidate<T>[] {
@@ -606,6 +654,7 @@ export function classify<T>(model: Model<T>, q: Features, k = 5): Candidate<T>[]
           signers: v.signers,
           verified: v.verified > 0,
           personal: !!who.personal,
+          view: v.view,
         });
       }
     });
@@ -613,10 +662,133 @@ export function classify<T>(model: Model<T>, q: Features, k = 5): Candidate<T>[]
   return [...best.values()].sort((a, b) => a.score - b.score).slice(0, k);
 }
 
-/** Accept the best candidate only if it is within tolerance and clearly ahead of the next meaning. */
+/** Accept the best candidate only if it is within tolerance and clearly ahead of the next meaning (or a
+ *  learned contrast just told the two apart). */
 export function decide<T>(c: Candidate<T>[], strictness = 1.3, margin = 1.12) {
   const [a, b] = c;
-  return !!a && a.score <= strictness && (!b || b.score / Math.max(a.score, 1e-6) >= margin);
+  if (!a || a.score > strictness) return false;
+  return !b || !!a.resolvedBy || b.score / Math.max(a.score, 1e-6) >= margin;
+}
+
+// ───────────────────────── Learning to tell two signs apart ─────────────────────────
+// When the camera guesses A and the signer says it was B, find which parameter of the sign (handshape,
+// palm orientation, location, movement, one vs two hands) separates this take from A, and remember it.
+// Next time A and B come out close, they are compared again with that parameter weighted up.
+
+export const ASPECTS = ["handshape", "palm", "location", "movement", "hands"] as const;
+export type Aspect = (typeof ASPECTS)[number];
+
+export const ASPECT_TEXT: Record<Aspect, string> = {
+  handshape: "handshape",
+  palm: "palm orientation",
+  location: "where it's signed",
+  movement: "movement",
+  hands: "one vs two hands",
+};
+
+const ASPECT_FD: Record<Aspect, FrameDist> = (() => {
+  const out = {} as Record<Aspect, FrameDist>;
+  for (const a of ASPECTS) {
+    const w = new Float64Array(FEATURE_LEN);
+    for (let hnd = 0; hnd < 2; hnd++) {
+      const b = hnd * PER_HAND;
+      const keep = (o: number, n: number) => {
+        for (let i = 0; i < n; i++) w[b + o + i] = W[b + o + i];
+      };
+      if (a === "handshape") keep(O.angles, 19);
+      if (a === "palm") {
+        keep(O.normal, 3);
+        keep(O.dir, 2);
+      }
+      if (a === "location") keep(O.loc, 2);
+      if (a === "movement") keep(O.vel, 2);
+    }
+    out[a] = weightedFrameDist(w, a === "hands" ? MISSING : [0, 0]);
+  }
+  return out;
+})();
+
+/** Per-parameter distance, in the handedness (as signed or mirrored) that matches best overall. */
+export function aspectDists(q: Sequence, t: Sequence): Record<Aspect, number> {
+  const qq = dtw(mirrorSeq(q), t) < dtw(q, t) ? mirrorSeq(q) : q;
+  return Object.fromEntries(ASPECTS.map((a) => [a, dtw(qq, t, 4, ASPECT_FD[a])])) as Record<Aspect, number>;
+}
+
+function nearestTake<T>(model: Model<T>, q: Features, concept: string): Sequence | null {
+  let best = Infinity;
+  let seq: Sequence | null = null;
+  for (const v of model.byConcept.get(concept) ?? []) {
+    for (const m of v.members) {
+      for (const view of m.views) {
+        if (!q.full || !view.full) continue;
+        const d = seqDist(q.full, view.full);
+        if (d < best) [best, seq] = [d, view.full];
+      }
+    }
+  }
+  return seq;
+}
+
+const aspectScaleCache = new WeakMap<object, Record<Aspect, number>>();
+
+/** How much different signs typically differ in each parameter (median over pairs of meanings). */
+function aspectScale<T>(model: Model<T>): Record<Aspect, number> {
+  const hit = aspectScaleCache.get(model);
+  if (hit) return hit;
+  const seqs = model.templates.filter((t) => t.feats.full);
+  const per: Record<Aspect, number[]> = Object.fromEntries(ASPECTS.map((a) => [a, []])) as unknown as Record<Aspect, number[]>;
+  for (let i = 0, pairs = 0; i < seqs.length && pairs < 300; i++) {
+    for (let j = i + 1; j < seqs.length && pairs < 300; j++) {
+      if (seqs[i].concept === seqs[j].concept) continue;
+      const d = aspectDists(seqs[i].feats.full!, seqs[j].feats.full!);
+      for (const a of ASPECTS) per[a].push(d[a]);
+      pairs++;
+    }
+  }
+  const out = Object.fromEntries(ASPECTS.map((a) => [a, Math.max(0.05, median(per[a]) || 0.3)])) as Record<Aspect, number>;
+  aspectScaleCache.set(model, out);
+  return out;
+}
+
+export type Contrast = { right: string; wrong: string; aspect: Aspect; weights: Record<Aspect, number>; at: number };
+
+/** A correction: the camera guessed `wrong`, the signer meant `right`. */
+export function learnContrast<T>(model: Model<T>, q: Features, right: string, wrong: string): Contrast | null {
+  if (!q.full) return null;
+  const tw = nearestTake(model, q, wrong);
+  if (!tw) return null;
+  const dw = aspectDists(q.full, tw);
+  const tr = nearestTake(model, q, right);
+  const dr = tr ? aspectDists(q.full, tr) : null;
+  const scale = aspectScale(model);
+  // Per parameter: how much closer this take is to `right` than to `wrong` (or, with no other take of
+  // `right` yet, how far it is from `wrong`), in units of how much different signs usually differ there.
+  // One-vs-two-hands is damped: the second hand drops in and out of detection, so it's the least reliable cue.
+  const gap = Object.fromEntries(ASPECTS.map((a) => [a, ((dw[a] - (dr ? dr[a] : 0)) / scale[a]) * (a === "hands" ? 0.6 : 1)])) as Record<Aspect, number>;
+  const aspect = ASPECTS.reduce((p, a) => (gap[a] > gap[p] ? a : p), ASPECTS[0]);
+  const weights = Object.fromEntries(ASPECTS.map((a) => [a, 1 + 2 * Math.min(1.5, Math.max(0, gap[a]))])) as Record<Aspect, number>;
+  return { right, wrong, aspect, weights, at: Date.now() };
+}
+
+/** Re-checks the top two candidates when they are a pair the signer has corrected before. */
+export function applyContrasts<T>(model: Model<T>, q: Features, cands: Candidate<T>[], contrasts: Contrast[]): Candidate<T>[] {
+  if (cands.length < 2 || !q.full || !contrasts.length) return cands;
+  const [a, b] = cands;
+  if (b.score > a.score * 1.6) return cands; // not close: nothing to resolve
+  const pair = contrasts.filter((c) => (c.right === a.concept && c.wrong === b.concept) || (c.right === b.concept && c.wrong === a.concept));
+  if (!pair.length) return cands;
+  const w = Object.fromEntries(ASPECTS.map((x) => [x, pair.reduce((s, c) => s + c.weights[x], 0) / pair.length])) as Record<Aspect, number>;
+  const cost = (concept: string) => {
+    const t = nearestTake(model, q, concept);
+    if (!t) return Infinity;
+    const d = aspectDists(q.full!, t);
+    return ASPECTS.reduce((s, x) => s + w[x] * d[x], 0);
+  };
+  const [ca, cb] = [cost(a.concept), cost(b.concept)];
+  if (!Number.isFinite(ca) || !Number.isFinite(cb)) return cands;
+  const aspect = ASPECTS.reduce((p, x) => (w[x] > w[p] ? x : p), ASPECTS[0]);
+  const [win, lose] = cb < ca ? [b, a] : [a, b];
+  return [{ ...win, resolvedBy: aspect }, lose, ...cands.slice(2)];
 }
 
 // ───────────────────────── Non-manual markers (facial grammar) ─────────────────────────

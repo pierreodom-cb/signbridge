@@ -4,30 +4,53 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import {
+  applyContrasts,
+  ASPECT_TEXT,
   buildModel,
   classify,
   compactRaw,
   decide,
   features,
+  learnContrast,
   NmmTracker,
   rawMotion,
   type Candidate,
+  type Contrast,
   type Model,
   type NmmTag,
   type RawFrame,
   type Template,
 } from "@/lib/engine";
 import { ensureUser, isConfigured, supabase } from "@/lib/supabase";
-import { loadAslTemplates, personalTemplates, savePersonal, type Item } from "@/lib/templates";
-import { QUALITY_TEXT, VisionPipeline, type Quality } from "@/lib/vision";
+import { contrasts, loadAslTemplates, personalTemplates, saveContrast, savePersonal, type Item } from "@/lib/templates";
+import { cameraAllowed, keepCameraAlive, openCamera, QUALITY_TEXT, resetVision, VisionPipeline, type Quality } from "@/lib/vision";
 
-type Word = { id: number; cands: Candidate<Item>[]; chosen: number | null; tags: NmmTag[]; raw: RawFrame[]; corrected?: boolean };
+type Word = {
+  id: number;
+  cands: Candidate<Item>[];
+  /** The candidate shown (the camera's guess, or the signer's answer); null = not a sign it knows. */
+  chosen: number | null;
+  /** The guess was within tolerance and clearly ahead: no need to ask. */
+  confident: boolean;
+  /** Which utterance (stretch of signing between pauses to rest) the sign belongs to. */
+  utt: number;
+  tags: NmmTag[];
+  raw: RawFrame[];
+  corrected?: boolean;
+  skipped?: boolean;
+};
 
 // Pause detection, in palm lengths per second of wrist + fingertip movement.
 const STILL_RATE = 1.6;
 const STILL_MS = 320; // holding still this long ends a sign
 const GONE_FRAMES = 8; // hands out of frame this long ends a sign
 const MIN_FRAMES = 6;
+// Finished signing: hands down / out of frame, or resting still, for this long. Only then does it ask.
+const FINISH_MS = 1100;
+const REST_MS = 1600;
+// Beyond this, the closest sign is too far off to show as a guess.
+const GUESS_MAX = 2.2;
+const CAMERA_KEY = "signbridge:cam:camera";
 
 const TAG_LABEL: Record<NmmTag, string> = {
   "yn-question": "❓ yes/no question (brows up)",
@@ -65,6 +88,10 @@ export default function CameraPage() {
   const [faceOn, setFaceOn] = useState(true);
   const [autoSpeak, setAutoSpeak] = useState(false);
   const [hud, setHud] = useState<string | null>(null);
+  const [review, setReview] = useState<number | null>(null); // utterance whose unsure signs to ask about
+  const [learned, setLearned] = useState<string | null>(null);
+  const [restart, setRestart] = useState(0);
+  const contrastRef = useRef<Contrast[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -80,6 +107,18 @@ export default function CameraPage() {
   speakRef.current = autoSpeak;
 
   useEffect(() => {
+    contrastRef.current = contrasts();
+    // Camera was on before navigating away: turn it back on.
+    if (sessionStorage.getItem(CAMERA_KEY)) cameraAllowed().then((ok) => ok && setOn(true));
+  }, []);
+  useEffect(() => void (on && sessionStorage.setItem(CAMERA_KEY, "1")), [on]);
+  useEffect(() => {
+    if (!learned) return;
+    const t = setTimeout(() => setLearned(null), 6000);
+    return () => clearTimeout(t);
+  }, [learned]);
+
+  useEffect(() => {
     if (!isConfigured) return;
     loadAslTemplates()
       .then(setTemplates)
@@ -91,13 +130,16 @@ export default function CameraPage() {
     if (!on) return;
     let stream: MediaStream | null = null;
     let stopped = false;
-    let wid = 0;
+    let stopAlive: (() => void) | null = null;
+    let wid = Date.now();
     (async () => {
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: 640, height: 480 }, audio: false });
+        stream = await openCamera(facing);
         const v = video.current!;
         v.srcObject = stream;
-        await v.play();
+        await v.play().catch(() => {});
+        // Switching tabs pauses the preview or ends the camera (Safari, phones): resume or reopen it.
+        stopAlive = keepCameraAlive(v, stream, () => setRestart((r) => r + 1));
         const nmm = new NmmTracker();
         let buf: RawFrame[] = [];
         let prev: RawFrame | null = null;
@@ -107,15 +149,33 @@ export default function CameraPage() {
         let held = false;
         let shown: "waiting" | "signing" = "waiting";
         let lastQ = "";
-        const show = (s: "waiting" | "signing") => s !== shown && setState((shown = s));
+        let utt = 0;
+        let finished = true; // between utterances
+        let goneSince = 0;
+        const show = (s: "waiting" | "signing") => {
+          if (s === shown) return;
+          setState((shown = s));
+          if (s === "signing") setReview(null); // never interrupt someone who is signing
+        };
+        const finish = () => {
+          if (finished) return;
+          finished = true;
+          setReview(utt);
+        };
         const emit = () => {
           const tags = nmm.end();
           if (buf.length >= MIN_FRAMES && modelRef.current.templates.length) {
-            const cands = classify(modelRef.current, features(buf), 5);
+            const f = features(buf);
+            const cands = applyContrasts(modelRef.current, f, classify(modelRef.current, f, 5), contrastRef.current);
             const ok = decide(cands, tolRef.current);
-            const w: Word = { id: ++wid, cands, chosen: ok ? 0 : null, tags, raw: compactRaw(buf, 24) };
+            if (finished) {
+              utt++;
+              finished = false;
+            }
+            // Always guess; unsure guesses are asked about once the signer has finished.
+            const guess = cands.length > 0 && cands[0].score <= GUESS_MAX;
+            const w: Word = { id: ++wid, cands, chosen: guess ? 0 : null, confident: ok, utt, tags, raw: compactRaw(buf, 24) };
             setWords((ws) => [...ws.slice(-30), w]);
-            setSelected(ok ? null : w.id);
             const said = phrase(w);
             if (ok && said && speakRef.current) speechSynthesis.speak(new SpeechSynthesisUtterance(said));
           }
@@ -127,6 +187,11 @@ export default function CameraPage() {
           composite: composite.current,
           background: cleanBgRef.current,
           face: faceRef.current,
+          onError: () => {
+            // The browser dropped the tracking models' GPU context (long background tab): load fresh ones.
+            resetVision();
+            setRestart((r) => r + 1);
+          },
           onFrame: (raw, info) => {
             const q = JSON.stringify(info.quality);
             if (q !== lastQ) setQuality(JSON.parse((lastQ = q)));
@@ -143,6 +208,7 @@ export default function CameraPage() {
                 stillMs = 0;
                 held = false;
               }
+              if (held && stillMs >= REST_MS) finish(); // hands resting in view
               if (!held) {
                 buf.push(raw);
                 show("signing");
@@ -155,12 +221,16 @@ export default function CameraPage() {
                   show("waiting");
                 }
               }
-            } else if (++gone === GONE_FRAMES) {
-              emit();
-              prev = null;
-              held = false;
-              stillMs = 0;
-              show("waiting");
+            } else {
+              if (gone === 0) goneSince = now;
+              if (++gone === GONE_FRAMES) {
+                emit();
+                prev = null;
+                held = false;
+                stillMs = 0;
+                show("waiting");
+              }
+              if (gone >= GONE_FRAMES && now - goneSince >= FINISH_MS) finish(); // hands down
             }
           },
         });
@@ -174,11 +244,12 @@ export default function CameraPage() {
     })();
     return () => {
       stopped = true;
+      stopAlive?.();
       pipe.current?.stop();
       pipe.current = null;
       stream?.getTracks().forEach((t) => t.stop());
     };
-  }, [on, facing]);
+  }, [on, facing, restart]);
 
   // Toggles apply to the running pipeline without restarting the camera.
   const cleanBgRef = useRef(cleanBg);
@@ -212,8 +283,19 @@ export default function CameraPage() {
   }, [sentence, words]);
 
   async function choose(w: Word, rank: number | null) {
+    const guess = w.chosen;
     setWords((ws) => ws.map((x) => (x.id === w.id ? { ...x, chosen: rank, corrected: true } : x)));
     setSelected(null);
+    // A wrong guess: learn which parameter of the sign tells the two apart for this signer.
+    let learnt: Contrast | null = null;
+    if (rank !== null && guess !== null && rank !== guess) {
+      learnt = learnContrast(model, features(w.raw), w.cands[rank].concept, w.cands[guess].concept);
+      if (learnt) {
+        saveContrast(learnt);
+        contrastRef.current = contrasts();
+        setLearned(`Learned: your ${w.cands[rank].item.gloss} differs from ${w.cands[guess].item.gloss} mostly in ${ASPECT_TEXT[learnt.aspect]}.`);
+      }
+    } else if (rank !== null) setLearned(`Thanks: that ${w.cands[rank].item.gloss} now counts as one of your takes.`);
     if (rank !== null) {
       savePersonal(w.cands[rank].item, w.raw);
       setPersonalVersion((v) => v + 1);
@@ -222,6 +304,8 @@ export default function CameraPage() {
       await ensureUser();
       await supabase.from("recognition_feedback").insert({
         concept_id: rank !== null ? w.cands[rank].item.conceptId : null,
+        guessed_concept_id: guess !== null ? w.cands[guess].item.conceptId : null,
+        aspect: learnt?.aspect ?? null,
         chosen_rank: rank,
         score: w.cands[0]?.score ?? null,
         n_templates: model.templates.length,
@@ -240,6 +324,10 @@ export default function CameraPage() {
   const mirror = facing === "user" ? "-scale-x-100" : "";
   const recent = words[words.length - 1] ?? null;
   const picking = words.find((w) => w.id === selected) ?? null;
+  // After the signer finishes: the unsure guesses from what they just signed, one at a time.
+  const pending = review === null ? [] : words.filter((w) => w.utt === review && !w.confident && !w.corrected && !w.skipped);
+  const asking = picking ? null : (pending[0] ?? null);
+  const said = asking ? words.filter((w) => w.utt === asking.utt) : [];
   const signers = new Set(model.templates.map((t) => t.signer ?? t.id)).size;
   const concepts = model.byConcept.size;
   const issues = quality ? [quality.light !== "ok" ? QUALITY_TEXT[quality.light] : null, quality.framing !== "ok" ? QUALITY_TEXT[quality.framing] : null].filter(Boolean) : [];
@@ -251,8 +339,8 @@ export default function CameraPage() {
         <h1 className="text-3xl font-semibold tracking-tight">ASL → English camera</h1>
         <p className="text-black/60 mt-1">
           Point your phone at someone signing ASL. When they pause or lower their hands, SignBridge compares the sign with
-          every way the community has signed it and captions the English. Not sure? It shows its top 5 so you can tap the
-          right one, and it learns how you sign.
+          every way the community has signed it and captions its best guess. Once they&rsquo;ve finished signing, it asks about
+          any sign it was unsure of. A correction teaches it what tells the two signs apart.
         </p>
       </header>
 
@@ -280,7 +368,18 @@ export default function CameraPage() {
         <div className="absolute bottom-0 inset-x-0 p-4 bg-gradient-to-t from-black/90 to-transparent text-white min-h-24 flex items-end">
           <p className="text-2xl font-medium leading-snug" aria-live="polite">
             {sentence ? (
-              <span key={sentence} className="chip-in inline-block">{sentence}</span>
+              <span key={sentence} className="chip-in inline-block">
+                {words.map((w) => {
+                  const t = phrase(w);
+                  if (!t) return null;
+                  const unsure = !w.confident && !w.corrected;
+                  return (
+                    <span key={w.id} className={unsure ? "text-white/70 underline decoration-dotted decoration-amber-300 underline-offset-4" : ""}>
+                      {t}{" "}
+                    </span>
+                  );
+                })}
+              </span>
             ) : (
               <span className="text-white/60 text-base">
                 {loading
@@ -288,7 +387,7 @@ export default function CameraPage() {
                   : model.templates.length === 0
                     ? "The camera hasn't learned any ASL signs yet. Record some on Contribute (3 takes each), then come back."
                     : recent && recent.chosen === null
-                      ? "Saw a sign but I'm not sure: tap the right one below."
+                      ? "Saw a sign it doesn't know yet."
                       : "Sign, then pause or lower your hands: captions appear here"}
               </span>
             )}
@@ -298,9 +397,51 @@ export default function CameraPage() {
 
       {error && <p className="text-sm text-rose-700">{error}</p>}
 
+      {learned && <p className="chip-in rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-sm px-4 py-2" role="status">✓ {learned}</p>}
+
+      {asking && (
+        <section className="enter rounded-3xl border border-amber-300 bg-amber-50/60 p-4" aria-label="Check the signs it was unsure about">
+          <p className="text-sm text-black/60">
+            You signed:{" "}
+            {said.map((w) => (
+              <span key={w.id} className={`font-mono uppercase ${w.id === asking.id ? "font-semibold text-black bg-amber-200 rounded px-1" : ""}`}>
+                {w.chosen !== null ? w.cands[w.chosen].item.gloss : "?"}{" "}
+              </span>
+            ))}
+            {pending.length > 1 && <span className="ml-1 text-xs">({pending.length} to check)</span>}
+          </p>
+          <p className="mt-2 font-medium">
+            {asking.chosen !== null ? <>Was the highlighted sign <span className="font-mono uppercase">{asking.cands[asking.chosen].item.gloss}</span>?</> : "Which sign was the highlighted one?"}
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {asking.chosen !== null && (
+              <button onClick={() => choose(asking, asking.chosen)} className="hit rounded-xl bg-emerald-600 text-white px-4 py-2 font-medium">
+                ✓ Yes, {asking.cands[asking.chosen].item.gloss}
+              </button>
+            )}
+            {asking.cands.map((c, i) =>
+              i === asking.chosen ? null : (
+                <button key={c.concept} onClick={() => choose(asking, i)} className="hit lift rounded-xl border border-black/10 bg-white px-3 py-2 text-left">
+                  <span className="font-mono uppercase text-sm">{c.item.gloss}</span>
+                  <span className="block text-[11px] text-black/50">{c.item.english}</span>
+                </button>
+              ),
+            )}
+            <button onClick={() => choose(asking, null)} className="hit rounded-xl border border-dashed border-black/20 px-3 py-2 text-sm text-black/60">None of these</button>
+            <button
+              onClick={() => setWords((ws) => ws.map((x) => (x.id === asking.id ? { ...x, skipped: true } : x)))}
+              className="hit rounded-xl px-3 py-2 text-sm text-black/50 underline"
+            >
+              Skip
+            </button>
+          </div>
+          <p className="mt-2 text-xs text-black/50">If it guessed wrong, your answer teaches it what tells the two signs apart.</p>
+        </section>
+      )}
+
       {picking && (
         <section className="enter rounded-3xl border border-black/10 bg-surface p-4" aria-label="Pick the sign you made">
-          <p className="text-sm font-medium">{picking.chosen === null ? "Not sure. Which sign was it?" : "Which sign was it?"} <span className="text-black/50 font-normal">Your answer teaches the camera how you sign.</span></p>
+          <p className="text-sm font-medium">Which sign was it? <span className="text-black/50 font-normal">Your answer teaches the camera how you sign.</span></p>
           <div className="mt-3 flex flex-wrap gap-2">
             {picking.cands.map((c, i) => (
               <button key={c.concept} onClick={() => choose(picking, i)} className="hit lift rounded-xl border border-black/10 bg-white px-3 py-2 text-left">
@@ -322,8 +463,8 @@ export default function CameraPage() {
           🔄 {facing === "user" ? "Front" : "Back"} camera
         </button>
         <button onClick={speak} disabled={!sentence} className="rounded-xl bg-accent text-white px-4 py-2 disabled:opacity-50">🔊 Speak</button>
-        <button onClick={() => { setWords([]); setSelected(null); }} className="rounded-xl border border-black/15 px-3 py-2 bg-white">Clear</button>
-        {on && <button onClick={() => setOn(false)} className="rounded-xl border border-black/15 px-3 py-2 bg-white">Stop</button>}
+        <button onClick={() => { setWords([]); setSelected(null); setReview(null); }} className="rounded-xl border border-black/15 px-3 py-2 bg-white">Clear</button>
+        {on && <button onClick={() => { sessionStorage.removeItem(CAMERA_KEY); setOn(false); }} className="rounded-xl border border-black/15 px-3 py-2 bg-white">Stop</button>}
         <label className="text-xs text-black/60 flex flex-col gap-1 ml-auto">
           Match tolerance ({tolerance.toFixed(2)})
           <input type="range" min={0.6} max={1.6} step={0.05} value={tolerance} onChange={(e) => setTolerance(+e.target.value)} />
@@ -353,12 +494,14 @@ export default function CameraPage() {
             <li key={w.id}>
               <button
                 onClick={() => setSelected(w.id === selected ? null : w.id)}
-                className={`chip-in rounded-lg px-2.5 py-1.5 text-sm border text-left ${w.chosen !== null ? "bg-white border-black/10" : "bg-slate-100 border-dashed border-black/20 text-black/50"} ${w.id === selected ? "ring-2 ring-accent" : ""}`}
+                className={`chip-in rounded-lg px-2.5 py-1.5 text-sm border text-left ${w.chosen !== null ? (w.confident || w.corrected ? "bg-white border-black/10" : "bg-amber-50 border-dashed border-amber-300") : "bg-slate-100 border-dashed border-black/20 text-black/50"} ${w.id === selected || w.id === asking?.id ? "ring-2 ring-accent" : ""}`}
               >
                 {w.chosen !== null ? (
                   <>
                     <span className="font-mono uppercase">{w.cands[w.chosen].item.gloss}</span>
                     {w.corrected && <span className="text-[10px] text-emerald-700"> ✓ you</span>}
+                    {!w.confident && !w.corrected && <span className="text-[10px] text-amber-700"> guess</span>}
+                    {w.cands[w.chosen].resolvedBy && !w.corrected && <span className="block text-[10px] text-black/50">told apart by {ASPECT_TEXT[w.cands[w.chosen].resolvedBy!]}</span>}
                   </>
                 ) : (
                   <>? <span className="text-[10px]">tap to pick</span></>

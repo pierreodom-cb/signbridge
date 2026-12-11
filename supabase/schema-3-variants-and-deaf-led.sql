@@ -142,3 +142,40 @@ grant execute on function public.recognition_stats() to anon, authenticated;
 -- • The founder's 21 hackathon ASL takes were re-processed from their stored videos with hands + body tracking
 --   (feature_version 2, raw_landmarks filled) and marked consent_training = true (recorded to teach the camera).
 -- • Openly licensed clips that were already taught are marked consent_training = true.
+
+-- ───────────── Side view (90° turn) takes ─────────────
+-- Front takes show location and movement across the body; a side take shows handshape depth, palm
+-- orientation and how far the hand moves toward / away from the body.
+alter table public.signs add column if not exists view text not null default 'front';
+do $$ begin
+  alter table public.signs add constraint signs_view check (view in ('front', 'side'));
+exception when duplicate_object then null; end $$;
+-- A side-view take points at the front take of the same sign by the same signer (multi-view pairs).
+alter table public.signs add column if not exists paired_sign_id uuid references public.signs(id) on delete set null;
+create index if not exists signs_paired_idx on public.signs(paired_sign_id);
+
+drop policy if exists "contributors add signs" on public.signs;
+create policy "contributors add signs" on public.signs
+  for insert to authenticated
+  with check (
+    contributor_id = (select auth.uid())
+    and status = 'pending' and score = 0 and weighted_score = 0 and deaf_approvals = 0
+    and landmarks is not null
+    and jsonb_typeof(landmarks) = 'array'
+    and jsonb_array_length(landmarks) = 16
+    and (raw_landmarks is null or (
+      jsonb_typeof(raw_landmarks) = 'array'
+      and jsonb_array_length(raw_landmarks) between 8 and 48
+      and pg_column_size(raw_landmarks) < 262144))
+    and video_path like (select auth.uid())::text || '/%'
+    and char_length(gloss) between 1 and 60
+    and (paired_sign_id is null or exists (
+      select 1 from public.signs p where p.id = paired_sign_id and p.contributor_id = (select auth.uid())))
+  );
+
+-- ───────────── Confusions: what the camera guessed, and what told the two signs apart ─────────────
+alter table public.recognition_feedback add column if not exists guessed_concept_id bigint references public.concepts(id) on delete set null;
+alter table public.recognition_feedback add column if not exists aspect text;
+do $$ begin
+  alter table public.recognition_feedback add constraint recognition_feedback_aspect check (aspect is null or aspect in ('handshape', 'palm', 'location', 'movement', 'hands'));
+exception when duplicate_object then null; end $$;

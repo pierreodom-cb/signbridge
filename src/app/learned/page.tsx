@@ -30,6 +30,7 @@ export default function LearnedPage() {
   );
   const signers = model ? new Set(model.templates.map((t) => t.signer ?? t.id)).size : 0;
   const bodyRelative = model ? model.templates.filter((t) => t.feats.full).length : 0;
+  const sideTakes = model ? model.templates.filter((t) => t.view === "side").length : 0;
 
   return (
     <div className="flex flex-col gap-8 max-w-4xl mx-auto">
@@ -55,12 +56,13 @@ export default function LearnedPage() {
         ))}
       </section>
 
-      <section className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-center">
+      <section className="grid grid-cols-2 sm:grid-cols-6 gap-3 text-center">
         {(
           [
             ["takes", model?.templates.length],
             ["meanings", model?.byConcept.size],
             ["forms learned", model?.variants.length],
+            ["side-view takes", model ? sideTakes : undefined],
             ["signers", signers],
             ["tap-to-correct top-5", stats?.total ? `${Math.round((stats.top5 ?? 0) * 100)}%` : "–"],
           ] as const
@@ -94,6 +96,7 @@ export default function LearnedPage() {
                   <div className="flex flex-wrap gap-1.5 flex-1">
                     {vs.map((v, i) => (
                       <span key={i} className={`rounded-full px-2.5 py-1 text-xs border ${v.verified ? "bg-emerald-50 border-emerald-200 text-emerald-900" : "bg-slate-50 border-black/10 text-black/70"}`}>
+                        {v.view === "side" ? "↻ side · " : ""}
                         {vs.length > 1 ? `Form ${i + 1}` : "1 form"} · {v.members.length} take{v.members.length > 1 ? "s" : ""} · {v.signers} signer{v.signers > 1 ? "s" : ""}
                         {v.verified ? " · ✓" : ""}
                       </span>
@@ -105,6 +108,7 @@ export default function LearnedPage() {
                     </div>
                     <p className="text-[11px] text-black/50 mt-1">
                       {signers >= SIGNER_GOAL ? "camera-ready" : `${SIGNER_GOAL - signers} more signer${SIGNER_GOAL - signers > 1 ? "s" : ""} needed`} · {takes} take{takes > 1 ? "s" : ""}
+                      {!vs.some((v) => v.view === "side") && " · no side view yet"}
                     </p>
                   </div>
                 </li>

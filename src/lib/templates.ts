@@ -1,15 +1,15 @@
 "use client";
 
-import { makeTemplate, type RawFrame, type Template } from "@/lib/engine";
+import { makeTemplate, type Contrast, type RawFrame, type Template, type View } from "@/lib/engine";
 import { ASL, supabase } from "@/lib/supabase";
 
-export type Item = { id: string; gloss: string; english: string; conceptId: number };
+export type Item = { id: string; gloss: string; english: string; conceptId: number; view?: View };
 
 /** Every ASL recording the camera may learn from: signer consented to training, not disputed. */
 export async function loadAslTemplates(): Promise<Template<Item>[]> {
   const { data, error } = await supabase
     .from("signs")
-    .select("id, gloss, concept_id, contributor_id, status, landmarks, raw_landmarks, concepts(english)")
+    .select("id, gloss, concept_id, contributor_id, status, view, landmarks, raw_landmarks, concepts(english)")
     .eq("language_code", ASL)
     .not("landmarks", "is", null)
     .eq("consent_training", true)
@@ -20,9 +20,10 @@ export async function loadAslTemplates(): Promise<Template<Item>[]> {
       makeTemplate<Item>({
         id: s.id,
         concept: String(s.concept_id),
-        item: { id: s.id, gloss: s.gloss, english: s.concepts?.english ?? s.gloss.toLowerCase(), conceptId: s.concept_id },
+        item: { id: s.id, gloss: s.gloss, english: s.concepts?.english ?? s.gloss.toLowerCase(), conceptId: s.concept_id, view: s.view ?? "front" },
         signer: s.contributor_id,
         verified: s.status === "verified",
+        view: s.view ?? "front",
         raw: s.raw_landmarks,
         legacy: s.raw_landmarks ? null : s.landmarks,
       }),
@@ -77,4 +78,20 @@ export function personalCount() {
 
 export function clearPersonal() {
   localStorage.removeItem(KEY);
+}
+
+// ───────────── Learned contrasts (corrections): which parameter tells two signs apart for this signer ─────────────
+
+const CONTRAST_KEY = "signbridge:contrasts:v1";
+
+export function contrasts(): Contrast[] {
+  try {
+    return JSON.parse(localStorage.getItem(CONTRAST_KEY) ?? "[]");
+  } catch {
+    return [];
+  }
+}
+
+export function saveContrast(c: Contrast) {
+  localStorage.setItem(CONTRAST_KEY, JSON.stringify([...contrasts(), c].slice(-60)));
 }

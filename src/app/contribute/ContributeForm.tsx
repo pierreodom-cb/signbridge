@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import type { View } from "@/lib/engine";
 import { ASL, BUCKET, ensureUser, isConfigured, supabase, type Concept } from "@/lib/supabase";
 import Recorder, { type Recording } from "./Recorder";
 
@@ -17,6 +18,8 @@ const SIGNER_TYPES = [
   ["learner", "Learning ASL"],
 ] as const;
 const TAKES_GOAL = 3;
+/** Take 1 facing the camera, take 2 turned 90° (handshape depth, distance from the body), take 3 facing again. */
+const VIEW_PLAN: View[] = ["front", "side", "front"];
 
 export default function ContributeForm() {
   const params = useSearchParams();
@@ -42,6 +45,12 @@ export default function ContributeForm() {
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState<string[]>([]);
   const takesOf = (g: string) => saved.filter((x) => x === g).length;
+  const [frontTake, setFrontTake] = useState<Record<string, string>>({}); // gloss → first front take id
+  const [skipSide, setSkipSide] = useState<Record<string, boolean>>({});
+  const [allowMismatch, setAllowMismatch] = useState(false);
+  const currentGloss = (gloss || conceptText).toUpperCase();
+  const takeIndex = takesOf(currentGloss);
+  const plannedView: View = skipSide[currentGloss] ? "front" : VIEW_PLAN[Math.min(takeIndex, VIEW_PLAN.length - 1)];
 
   useEffect(() => {
     if (!isConfigured) return;
@@ -65,6 +74,17 @@ export default function ContributeForm() {
     if (!recording) return fail("Record the sign first.");
     if (recording.landmarks.length !== 16) return fail("No hands were detected in that take. Keep both hands in frame and record again.");
     if (!conceptText.trim()) return fail("Pick or type a meaning.");
+    const detected = recording.detectedView;
+    if (!allowMismatch && detected && detected !== "angled" && detected !== plannedView) {
+      setAllowMismatch(true);
+      return fail(
+        plannedView === "side"
+          ? "This take looks like you were facing the camera. Turn 90° (signing hand closest to the camera) and re-record, or press Publish again to keep it as a front take."
+          : "This take looks like you were turned sideways. Face the camera and re-record, or press Publish again to keep it as a side take.",
+      );
+    }
+    // Store the angle the landmarks show; fall back to the planned one when it's unclear.
+    const view: View = detected === "front" || detected === "side" ? detected : plannedView;
     setIsError(false);
     setBusy(true);
     try {
@@ -100,7 +120,8 @@ export default function ContributeForm() {
       const up = await supabase.storage.from(BUCKET).upload(path, recording.blob, { contentType: recording.mime });
       if (up.error) throw up.error;
       setStatus("Saving sign…");
-      const { error } = await supabase.from("signs").insert({
+      const g = (gloss || concept.english).toUpperCase();
+      const { data: inserted, error } = await supabase.from("signs").insert({
         concept_id: concept.id,
         language_code: lang,
         gloss: (gloss || concept.english).toUpperCase(),
@@ -117,18 +138,28 @@ export default function ContributeForm() {
         feature_version: 2,
         region: region || null,
         consent_training: consentTraining,
-      });
+        view,
+        paired_sign_id: view === "side" ? (frontTake[g] ?? null) : null,
+      }).select("id").single();
       if (error) throw error;
+      if (view === "front" && !frontTake[g] && inserted) setFrontTake((m) => ({ ...m, [g]: inserted.id }));
       localStorage.setItem("signbridge:name", name);
       localStorage.setItem("signbridge:signerType", signerType);
       localStorage.setItem("signbridge:region", region);
       localStorage.setItem("signbridge:consentTraining", consentTraining ? "1" : "0");
-      const g = (gloss || concept!.english).toUpperCase();
       setSaved((s) => [g, ...s]);
       setRecording(null);
+      setAllowMismatch(false);
       // Keep the meaning so the next take of the same sign is one click away.
       const n = takesOf(g) + 1;
-      setStatus(n < TAKES_GOAL ? `Take ${n} of ${TAKES_GOAL} saved for ${g}. Record it again, a little differently (speed, size, position).` : `${n} takes saved for ${g}. Pick the next sign.`);
+      const next = skipSide[g] ? "front" : VIEW_PLAN[Math.min(n, VIEW_PLAN.length - 1)];
+      setStatus(
+        n >= TAKES_GOAL
+          ? `${n} takes saved for ${g} (front and side). Pick the next sign.`
+          : next === "side"
+            ? `Take ${n} of ${TAKES_GOAL} saved for ${g}. Now turn 90° so your signing hand is closest to the camera, and sign it again from the side: this shows the camera your handshape and how far your hand moves from your body.`
+            : `Take ${n} of ${TAKES_GOAL} saved for ${g}. Face the camera again and sign it once more, a little differently (speed, size, position).`,
+      );
       if (n >= TAKES_GOAL) {
         setConceptText("");
         setGloss("");
@@ -147,7 +178,22 @@ export default function ContributeForm() {
   return (
     <form onSubmit={submit} className="grid lg:grid-cols-2 gap-6">
       <div className="flex flex-col gap-4">
-        <Recorder onRecorded={setRecording} />
+        <div className="flex items-center gap-2 text-sm" aria-label="Takes for this sign">
+          {VIEW_PLAN.map((v, i) => (
+            <span
+              key={i}
+              className={`rounded-full px-3 py-1 border transition-colors ${i < takeIndex ? "bg-emerald-50 border-emerald-200 text-emerald-900" : i === takeIndex ? "bg-accent text-white border-accent" : "border-black/10 text-black/50"}`}
+            >
+              {i < takeIndex ? "✓ " : ""}Take {i + 1} · {skipSide[currentGloss] && v === "side" ? "front" : v === "side" ? "side (90°)" : "front"}
+            </span>
+          ))}
+          {plannedView === "side" && (
+            <button type="button" onClick={() => setSkipSide((m) => ({ ...m, [currentGloss]: true }))} className="ml-auto text-xs underline text-black/50">
+              Can&rsquo;t turn? Skip side view
+            </button>
+          )}
+        </div>
+        <Recorder onRecorded={(r) => { setRecording(r); setAllowMismatch(false); }} view={plannedView} />
         {saved.length > 0 && (
           <div key={saved.length} className="chip-in rounded-2xl bg-emerald-50 border border-emerald-200 p-4 text-sm">
             <p className="font-medium text-emerald-900">Saved this session:</p>

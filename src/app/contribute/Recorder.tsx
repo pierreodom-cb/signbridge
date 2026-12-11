@@ -1,14 +1,34 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { compactRaw, featurize, type RawFrame, type Sequence } from "@/lib/engine";
-import { QUALITY_TEXT, VisionPipeline, type Quality } from "@/lib/vision";
+import { compactRaw, estimateView, facing, featurize, type RawFrame, type Sequence, type View } from "@/lib/engine";
+import { BACKDROPS } from "@/lib/backdrop";
+import {
+  cameraAllowed,
+  keepCameraAlive,
+  openCamera,
+  QUALITY_TEXT,
+  resetVision,
+  VisionPipeline,
+  type BackdropInfo,
+  type Quality,
+} from "@/lib/vision";
 
-export type Recording = { blob: Blob; landmarks: Sequence; raw: RawFrame[]; mime: string; bodyFrames: number };
+export type Recording = {
+  blob: Blob;
+  landmarks: Sequence;
+  raw: RawFrame[];
+  mime: string;
+  bodyFrames: number;
+  /** Camera angle measured from the body landmarks (null when the body wasn't visible). */
+  detectedView: View | "angled" | null;
+};
 
 const MAX_MS = 5000;
+const CAMERA_KEY = "signbridge:cam:contribute"; // camera was on: turn it back on after navigating away and back
+const BACKDROP_KEY = "signbridge:backdrop";
 
-export default function Recorder({ onRecorded }: { onRecorded: (r: Recording | null) => void }) {
+export default function Recorder({ onRecorded, view = "front" }: { onRecorded: (r: Recording | null) => void; view?: View }) {
   const live = useRef<HTMLVideoElement>(null);
   const overlay = useRef<HTMLCanvasElement>(null);
   const composite = useRef<HTMLCanvasElement>(null);
@@ -20,12 +40,42 @@ export default function Recorder({ onRecorded }: { onRecorded: (r: Recording | n
   const [handsSeen, setHandsSeen] = useState(0);
   const [quality, setQuality] = useState<Quality | null>(null);
   const [cleanBg, setCleanBg] = useState(true);
+  const [turn, setTurn] = useState<number | null>(null); // 1 = facing the camera, 0 = turned 90°
+  const [bdChoice, setBdChoice] = useState("auto");
+  const [backdrop, setBackdrop] = useState<BackdropInfo | null>(null);
+  const [pipeKey, setPipeKey] = useState(0);
+  const aborted = useRef(false);
+  const opening = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const frames = useRef<RawFrame[]>([]);
   const recording = useRef(false);
   const stopRef = useRef<() => void>(() => {});
 
   useEffect(() => () => stream?.getTracks().forEach((t) => t.stop()), [stream]);
+
+  // Remembered backdrop choice; reopen the camera if it was on before navigating to another page and back.
+  useEffect(() => {
+    setBdChoice(localStorage.getItem(BACKDROP_KEY) ?? "auto");
+    if (sessionStorage.getItem(CAMERA_KEY)) cameraAllowed().then((ok) => void (ok && start()));
+  }, []);
+
+  // Switching tabs pauses the preview or ends the camera (Safari, phones): resume it, or reopen it.
+  useEffect(() => {
+    if (!stream || !live.current) return;
+    return keepCameraAlive(live.current, stream, () => start());
+  }, [stream]);
+
+  // Leaving the tab mid-take would save a frozen video: drop that take.
+  useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState === "hidden" && recording.current) {
+        aborted.current = true;
+        stopRef.current();
+      }
+    };
+    document.addEventListener("visibilitychange", onHide);
+    return () => document.removeEventListener("visibilitychange", onHide);
+  }, []);
 
   // Track hands + body continuously while the camera is on; keep frames only while recording.
   useEffect(() => {
@@ -36,10 +86,21 @@ export default function Recorder({ onRecorded }: { onRecorded: (r: Recording | n
       overlay: overlay.current,
       composite: composite.current,
       background: cleanBg,
+      backdrop: localStorage.getItem(BACKDROP_KEY) ?? "auto",
       color: "#7dd3fc",
+      onBackdrop: setBackdrop,
+      onError: () => {
+        // The browser dropped the tracking models' GPU context (long background tab): load fresh ones.
+        resetVision();
+        setPipeKey((k) => k + 1);
+      },
       onFrame: (raw, info) => {
         const q = JSON.stringify(info.quality);
         if (q !== lastQ) setQuality(JSON.parse((lastQ = q)));
+        if (info.body) {
+          const t = Math.round(facing(info.body, live.current!.videoWidth / live.current!.videoHeight || 4 / 3) * 10) / 10;
+          setTurn((prev) => (prev === t ? prev : t));
+        }
         if (recording.current && raw) {
           frames.current.push(raw);
           setHandsSeen(frames.current.length);
@@ -53,21 +114,30 @@ export default function Recorder({ onRecorded }: { onRecorded: (r: Recording | n
       pipe.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stream]);
+  }, [stream, pipeKey]);
 
   useEffect(() => void pipe.current?.setBackground(cleanBg), [cleanBg]);
+  useEffect(() => {
+    pipe.current?.setBackdrop(bdChoice);
+    localStorage.setItem(BACKDROP_KEY, bdChoice);
+  }, [bdChoice]);
 
   async function start() {
+    if (opening.current) return; // one camera at a time (resume and reopen can race)
+    opening.current = true;
     setError(null);
     try {
-      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: 640, height: 480 }, audio: false });
+      const s = await openCamera("user");
       if (live.current) {
         live.current.srcObject = s;
-        await live.current.play();
+        await live.current.play().catch(() => {});
       }
+      sessionStorage.setItem(CAMERA_KEY, "1");
       setStream(s);
     } catch (e) {
       setError(`Camera unavailable: ${e instanceof Error ? e.message : e}`);
+    } finally {
+      opening.current = false;
     }
   }
 
@@ -80,6 +150,7 @@ export default function Recorder({ onRecorded }: { onRecorded: (r: Recording | n
       setCount(i);
       await new Promise((r) => setTimeout(r, 700));
     }
+    if (document.visibilityState === "hidden") return setPhase("idle"); // left the tab during the countdown
     const mime = MediaRecorder.isTypeSupported("video/webm") ? "video/webm" : "video/mp4";
     // With a clean background, the stored video is the signer on a plain backdrop (privacy + consistency).
     const source = cleanBg && pipe.current?.backgroundActive && composite.current ? composite.current.captureStream(30) : stream;
@@ -88,6 +159,13 @@ export default function Recorder({ onRecorded }: { onRecorded: (r: Recording | n
     rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
     rec.onstop = () => {
       recording.current = false;
+      pipe.current?.lockBackdrop(false);
+      if (aborted.current) {
+        aborted.current = false;
+        setPhase("idle");
+        setError("Recording stopped because you left the tab. Record the take again.");
+        return;
+      }
       const blob = new Blob(chunks, { type: mime });
       const raw = frames.current;
       setPreview(URL.createObjectURL(blob));
@@ -98,10 +176,13 @@ export default function Recorder({ onRecorded }: { onRecorded: (r: Recording | n
         raw: raw.length >= 8 ? compactRaw(raw) : [],
         landmarks: raw.length >= 8 ? featurize(raw, "full") : [],
         bodyFrames: raw.filter((f) => f.b).length,
+        detectedView: estimateView(raw),
       });
     };
     frames.current = [];
     setHandsSeen(0);
+    setError(null);
+    pipe.current?.lockBackdrop(true);
     recording.current = true;
     setPhase("recording");
     rec.start();
@@ -110,6 +191,7 @@ export default function Recorder({ onRecorded }: { onRecorded: (r: Recording | n
   }
 
   const issues = quality ? [quality.light !== "ok" ? QUALITY_TEXT[quality.light] : null, quality.framing !== "ok" ? QUALITY_TEXT[quality.framing] : null].filter(Boolean) : [];
+  const turnedOk = turn === null ? null : view === "side" ? turn < 0.5 : turn > 0.75;
 
   return (
     <div className="flex flex-col gap-3">
@@ -119,7 +201,16 @@ export default function Recorder({ onRecorded }: { onRecorded: (r: Recording | n
         <canvas ref={overlay} className={`absolute inset-0 w-full h-full object-cover -scale-x-100 pointer-events-none ${phase === "done" ? "hidden" : ""}`} />
         {stream && phase !== "done" && (
           // Framing guide: head and shoulders inside the outline, room above for signs at the head.
-          <div aria-hidden className="absolute left-1/2 -translate-x-1/2 top-[12%] w-[58%] h-[82%] rounded-t-[45%] border-2 border-dashed border-white/40 pointer-events-none" />
+          // Side view: a narrower profile outline, with space in front of the body for the hands.
+          <div
+            aria-hidden
+            className={`absolute left-1/2 -translate-x-1/2 top-[12%] h-[82%] border-2 border-dashed border-white/40 pointer-events-none transition-[width,border-radius] duration-300 ${view === "side" ? "w-[30%] rounded-t-[40%]" : "w-[58%] rounded-t-[45%]"}`}
+          />
+        )}
+        {stream && phase !== "done" && view === "side" && (
+          <div className="chip-in absolute top-3 inset-x-3 rounded-2xl bg-black/70 text-white text-sm px-3 py-2 text-center">
+            ↻ Turn 90° so your <b>signing hand is closest to the camera</b>, then sign toward where the person would stand.
+          </div>
         )}
         {preview && phase === "done" && <video src={preview} autoPlay loop muted playsInline className="w-full h-full object-cover -scale-x-100" />}
         {!stream && (
@@ -133,6 +224,12 @@ export default function Recorder({ onRecorded }: { onRecorded: (r: Recording | n
               <span key={t} className="chip-in rounded-full bg-amber-400/90 text-black text-xs px-3 py-1 font-medium">⚠ {t}</span>
             ))}
             {quality && !issues.length && <span className="rounded-full bg-emerald-500/80 text-white text-xs px-3 py-1">✓ head and shoulders in frame</span>}
+            {turnedOk === true && <span className="rounded-full bg-emerald-500/80 text-white text-xs px-3 py-1">✓ {view === "side" ? "side view" : "facing the camera"}</span>}
+            {turnedOk === false && (
+              <span className="chip-in rounded-full bg-amber-400/90 text-black text-xs px-3 py-1 font-medium">
+                ⚠ {view === "side" ? "Turn further: shoulders should line up" : "Face the camera"}
+              </span>
+            )}
           </div>
         )}
         {phase === "countdown" && (
@@ -162,6 +259,30 @@ export default function Recorder({ onRecorded }: { onRecorded: (r: Recording | n
           >
             {cleanBg ? "● " : "○ "}Clean background
           </button>
+          {cleanBg && phase !== "recording" && (
+            <div className="flex items-center gap-1.5" role="group" aria-label="Backdrop colour">
+              <button
+                type="button"
+                aria-pressed={bdChoice === "auto"}
+                onClick={() => setBdChoice("auto")}
+                className={`hit rounded-full border px-2.5 py-1 text-xs ${bdChoice === "auto" ? "bg-black text-white border-black" : "bg-white border-black/15 text-black/70"}`}
+              >
+                Auto
+              </button>
+              {BACKDROPS.map((b) => (
+                <button
+                  key={b.id}
+                  type="button"
+                  aria-label={`${b.name} backdrop`}
+                  title={b.name}
+                  aria-pressed={bdChoice === b.id}
+                  onClick={() => setBdChoice(b.id)}
+                  style={{ background: `rgb(${b.rgb.join(",")})` }}
+                  className={`hit w-5 h-5 rounded-full border border-black/20 ${bdChoice === b.id || (bdChoice === "auto" && backdrop?.id === b.id) ? "ring-2 ring-offset-1 ring-accent" : ""}`}
+                />
+              ))}
+            </div>
+          )}
           {phase === "done" && (
             <span className={`text-sm ${handsSeen >= 8 ? "text-emerald-700" : "text-amber-700"}`}>
               {handsSeen >= 8 ? `✓ ${handsSeen} hand frames captured` : "Few hands detected: keep both hands in frame"}
@@ -169,10 +290,21 @@ export default function Recorder({ onRecorded }: { onRecorded: (r: Recording | n
           )}
         </div>
       )}
+      {cleanBg && stream && backdrop && (
+        <p className="text-xs text-black/60">
+          🎨 {backdrop.auto ? `Auto backdrop: ${backdrop.name}, picked to stand out from your skin${backdrop.shirt ? ` and ${backdrop.shirt} top` : ""}.` : `${backdrop.name[0].toUpperCase()}${backdrop.name.slice(1)} backdrop.`}
+        </p>
+      )}
+      {cleanBg && stream && backdrop?.lowShirtContrast && (
+        <p className="chip-in text-xs rounded-xl bg-amber-50 border border-amber-200 text-amber-900 px-3 py-2">
+          Your {backdrop.shirt} top is close to your skin tone, so hands signing in front of your chest are harder to see.
+          A solid top in a colour that contrasts with your skin helps, which is why interpreters wear solid dark or bright colours.
+        </p>
+      )}
       <p className="text-xs text-black/50">
         Start with hands down, sign once, drop your hands. Record each sign 3 times (a little differently each time) so the
-        camera learns your natural variation. Clean background replaces what&rsquo;s behind you with a plain backdrop in the
-        saved video. The hand and body skeleton is what the camera learns from.
+        camera learns your natural variation. Clean background replaces what&rsquo;s behind you with a plain backdrop that
+        contrasts with your skin and clothes, in the preview and the saved video; your tracked hands are always kept. The hand and body skeleton is what the camera learns from.
       </p>
     </div>
   );
