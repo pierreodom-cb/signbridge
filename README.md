@@ -28,7 +28,47 @@ Deaf community fills and verifies the gaps.
 2. Authentication → Sign In / Providers → turn on **Allow anonymous sign-ins**.
 3. Copy `.env.example` to `.env.local` and fill in the project URL and the anon/publishable key.
 4. `npm install && npm run dev`
-5. Deploy: import the repo in Vercel and add the same two env vars.
+5. Run the later schema files in order (`supabase/schema-*.sql`); they are the record of every migration.
+
+## Editing and shipping
+The repo is connected to Vercel, so **pushing is deploying**:
+
+| You push to | What happens |
+|---|---|
+| `main` | Production deploy to https://signbridgev1.vercel.app (about 30 s) |
+| any other branch | A preview deploy with its own URL, shown on the commit / pull request |
+
+Edit from anywhere: a local clone, GitHub's web editor (press `.` on the repo page), Codespaces, or an AI agent.
+Two safety nets keep a bad edit off the live site:
+- **Build gate:** every build runs `npm run lint && npm test` first (`prebuild`). If either fails, the deploy
+  fails and production stays on the last good version.
+- **CI:** `.github/workflows/ci.yml` runs lint, type-check, tests and a production build on every push and PR.
+
+Before pushing, run `npm run check` (lint + type-check + tests, a few seconds). Bigger changes: push to a branch,
+open the preview URL, then merge to `main`.
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Local app at http://localhost:3000 (uses `.env.local`) |
+| `npm run check` | Lint, type-check, engine and backdrop tests |
+| `npm test` | Tests only (`tests/`, synthetic hands: no real signer data in the repo) |
+| `npm run eval` | Recognition accuracy on the live community takes (needs network) |
+
+**Database changes** are made as migrations in Supabase and copied into `supabase/schema-*.sql`, so the files
+always describe the live database.
+
+### Where things live
+- `src/lib/engine.ts`: recognition (features, variant-aware matching, contrast learning, facial grammar). Pure TypeScript, tested in `tests/engine.test.ts`.
+- `src/lib/vision.ts`: MediaPipe in the browser, clean background, auto backdrop, camera keep-alive.
+- `src/lib/backdrop.ts`: backdrop colour choice (tested in `tests/backdrop.test.ts`).
+- `src/app/contribute/`: recording (front, side 90°, front takes), publishing, a signer's own takes.
+- `src/app/camera/`: the ASL → English translator. `src/app/hud/`: captions for glasses or a second screen.
+
+### Recording rule: one sign per take, signed once
+Each take is one sign, signed once and only once: hands down, sign the word one time, hands down. No phrases
+(record each word as its own sign) and no repeats in a take: repetition changes meaning in ASL (CHAIR vs SIT,
+"over and over"), so a repeat teaches the camera the wrong sign. A sign whose own movement repeats (CHAIR's double tap)
+is signed the way it normally is. The recorder enforces this with a note, a phrase check and a long-take check.
 
 ## Honest scope
 Word-by-word output is a *gloss*, not a full translation. Sign languages have their own grammar (topic–comment order,

@@ -35,7 +35,9 @@ export async function loadAslTemplates(): Promise<Template<Item>[]> {
 // When a user taps the right answer after a miss, that take is kept locally and joins the model
 // as "your" variant of the sign: few-shot adaptation to how *this* person signs.
 
-const KEY = "signbridge:personal:v2";
+// v3 / v2 after the 2026-12-11 reset to one sign per take: corrections learned from the archived phrase
+// recordings are ignored.
+const KEY = "signbridge:personal:v3";
 const MAX = 40;
 type PersonalTake = { item: Item; raw: RawFrame[]; at: number };
 
@@ -82,7 +84,7 @@ export function clearPersonal() {
 
 // ───────────── Learned contrasts (corrections): which parameter tells two signs apart for this signer ─────────────
 
-const CONTRAST_KEY = "signbridge:contrasts:v1";
+const CONTRAST_KEY = "signbridge:contrasts:v2";
 
 export function contrasts(): Contrast[] {
   try {

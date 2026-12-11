@@ -22,9 +22,14 @@ export type Recording = {
   bodyFrames: number;
   /** Camera angle measured from the body landmarks (null when the body wasn't visible). */
   detectedView: View | "angled" | null;
+  /** How long hands were in view during the take. One sign, signed once, is ~1–2.5 s including raising and
+   *  lowering the hands; much longer usually means a phrase or a repeat. */
+  handsMs: number;
 };
 
-const MAX_MS = 5000;
+const MAX_MS = 4000;
+/** Hands in view longer than this: probably more than one sign, or the sign repeated. */
+export const LONG_TAKE_MS = 3200;
 const CAMERA_KEY = "signbridge:cam:contribute"; // camera was on: turn it back on after navigating away and back
 const BACKDROP_KEY = "signbridge:backdrop";
 
@@ -48,10 +53,16 @@ export default function Recorder({ onRecorded, view = "front" }: { onRecorded: (
   const opening = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const frames = useRef<RawFrame[]>([]);
+  const handTimes = useRef<number[]>([]);
+  const alive = useRef(true);
   const recording = useRef(false);
   const stopRef = useRef<() => void>(() => {});
 
   useEffect(() => () => stream?.getTracks().forEach((t) => t.stop()), [stream]);
+  useEffect(() => {
+    alive.current = true;
+    return () => void (alive.current = false);
+  }, []);
 
   // Remembered backdrop choice; reopen the camera if it was on before navigating to another page and back.
   useEffect(() => {
@@ -103,6 +114,7 @@ export default function Recorder({ onRecorded, view = "front" }: { onRecorded: (
         }
         if (recording.current && raw) {
           frames.current.push(raw);
+          handTimes.current.push(performance.now());
           setHandsSeen(frames.current.length);
         }
       },
@@ -128,6 +140,10 @@ export default function Recorder({ onRecorded, view = "front" }: { onRecorded: (
     setError(null);
     try {
       const s = await openCamera("user");
+      if (!alive.current) {
+        s.getTracks().forEach((t) => t.stop()); // left the page while the camera was opening
+        return;
+      }
       if (live.current) {
         live.current.srcObject = s;
         await live.current.play().catch(() => {});
@@ -177,9 +193,11 @@ export default function Recorder({ onRecorded, view = "front" }: { onRecorded: (
         landmarks: raw.length >= 8 ? featurize(raw, "full") : [],
         bodyFrames: raw.filter((f) => f.b).length,
         detectedView: estimateView(raw),
+        handsMs: handTimes.current.length > 1 ? handTimes.current[handTimes.current.length - 1] - handTimes.current[0] : 0,
       });
     };
     frames.current = [];
+    handTimes.current = [];
     setHandsSeen(0);
     setError(null);
     pipe.current?.lockBackdrop(true);
@@ -191,6 +209,7 @@ export default function Recorder({ onRecorded, view = "front" }: { onRecorded: (
   }
 
   const issues = quality ? [quality.light !== "ok" ? QUALITY_TEXT[quality.light] : null, quality.framing !== "ok" ? QUALITY_TEXT[quality.framing] : null].filter(Boolean) : [];
+  const longTake = handTimes.current.length > 1 && handTimes.current[handTimes.current.length - 1] - handTimes.current[0] > LONG_TAKE_MS;
   const turnedOk = turn === null ? null : view === "side" ? turn < 0.5 : turn > 0.75;
 
   return (
@@ -246,7 +265,7 @@ export default function Recorder({ onRecorded, view = "front" }: { onRecorded: (
             <button type="button" onClick={() => stopRef.current()} className="rounded-xl bg-red-600 text-white px-4 py-2">■ Stop</button>
           ) : (
             <button type="button" onClick={record} disabled={phase === "countdown"} className="rounded-xl bg-black text-white px-4 py-2 disabled:opacity-50">
-              {phase === "done" ? "↺ Re-record" : "● Record (3-2-1, up to 5 s)"}
+              {phase === "done" ? "↺ Re-record" : "● Record (3-2-1, up to 4 s)"}
             </button>
           )}
           <button
@@ -288,6 +307,9 @@ export default function Recorder({ onRecorded, view = "front" }: { onRecorded: (
               {handsSeen >= 8 ? `✓ ${handsSeen} hand frames captured` : "Few hands detected: keep both hands in frame"}
             </span>
           )}
+          {phase === "done" && longTake && (
+            <span className="chip-in text-sm text-amber-800">⚠ Long for one sign: sign the word once, then re-record.</span>
+          )}
         </div>
       )}
       {cleanBg && stream && backdrop && (
@@ -301,8 +323,17 @@ export default function Recorder({ onRecorded, view = "front" }: { onRecorded: (
           A solid top in a colour that contrasts with your skin helps, which is why interpreters wear solid dark or bright colours.
         </p>
       )}
+      <div className="rounded-2xl border-2 border-accent/30 bg-accent/5 px-4 py-3 text-sm" role="note">
+        <p className="font-semibold">One sign per take, signed once and only once.</p>
+        <p className="mt-1 text-black/70">
+          Start with your hands down, sign the word one time, then drop your hands. Don&rsquo;t repeat it in the same take, and
+          don&rsquo;t sign a phrase: record each word as its own sign (for &ldquo;how are you&rdquo;, record HOW, then the next
+          word, separately). Repeating a sign changes its meaning in ASL, so a repeat teaches the camera the wrong sign.
+        </p>
+        <p className="mt-1 text-xs text-black/50">If the sign itself has a repeated movement (CHAIR&rsquo;s double tap), sign it the way you normally would.</p>
+      </div>
       <p className="text-xs text-black/50">
-        Start with hands down, sign once, drop your hands. Record each sign 3 times (a little differently each time) so the
+        Record each sign 3 times, as separate takes (front, side, front), a little differently each time, so the
         camera learns your natural variation. Clean background replaces what&rsquo;s behind you with a plain backdrop that
         contrasts with your skin and clothes, in the preview and the saved video; your tracked hands are always kept. The hand and body skeleton is what the camera learns from.
       </p>

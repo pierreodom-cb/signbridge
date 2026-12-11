@@ -35,7 +35,8 @@ function ngrams(words: string[]) {
   return [...out];
 }
 
-const rank = (s: Sign) => (s.status === "verified" ? 1000 : s.status === "disputed" ? -1000 : 0) + s.score;
+// Verified first; for showing a sign, a front take beats a side (90°) take.
+const rank = (s: Sign) => (s.status === "verified" ? 1000 : s.status === "disputed" ? -1000 : 0) + (s.view === "side" ? -100 : 0) + s.score;
 
 export default function Translator() {
   const { languages } = useLanguages();

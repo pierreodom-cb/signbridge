@@ -340,8 +340,9 @@ export class VisionPipeline {
     let hands = this.hands!.detectForVideo(v, nextTimestamp()).landmarks ?? [];
     let src: HTMLVideoElement | HTMLCanvasElement = v;
     if (this.backgroundActive && this.segment(v)) {
-      // "Hands" found in the background (posters, clutter) are dropped: a signer's palm is on their body.
-      hands = hands.filter((lm) => Math.max(...PALM.map((j) => this.alphaAt(lm[j].x, lm[j].y))) >= 0.2);
+      // "Hands" found in the background (posters, clutter) are dropped: a signer's palm is on their body mask,
+      // or at least within signing space around their shoulders (an outstretched arm the mask missed).
+      hands = hands.filter((lm) => Math.max(...PALM.map((j) => this.alphaAt(lm[j].x, lm[j].y))) >= 0.2 || this.inSigningSpace(lm[0], ar));
       src = this.compose(v, w, h, hands);
       if (this.n % 20 === 0) this.sampleColours(v, hands, ar);
     }
@@ -369,6 +370,13 @@ export class VisionPipeline {
       face: this.opts.face ? this.face : null,
       body: this.body,
     });
+  }
+
+  private inSigningSpace(p: NormalizedLandmark, ar: number) {
+    const b = this.body;
+    if (!b) return false;
+    const sw = Math.max(Math.hypot((b[0] - b[2]) * ar, b[1] - b[3]), 0.9 * BODY_RATIO * Math.abs(b[5] - (b[1] + b[3]) / 2));
+    return Math.hypot((p.x - (b[0] + b[2]) / 2) * ar, p.y - (b[1] + b[3]) / 2) < 2.5 * sw;
   }
 
   private alphaAt(x: number, y: number) {

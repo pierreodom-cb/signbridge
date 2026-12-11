@@ -169,8 +169,9 @@ create policy "contributors add signs" on public.signs
       and pg_column_size(raw_landmarks) < 262144))
     and video_path like (select auth.uid())::text || '/%'
     and char_length(gloss) between 1 and 60
-    and (paired_sign_id is null or exists (
-      select 1 from public.signs p where p.id = paired_sign_id and p.contributor_id = (select auth.uid())))
+    -- Qualify the new row: unqualified, paired_sign_id would bind to p's column inside the subquery.
+    and (signs.paired_sign_id is null or exists (
+      select 1 from public.signs p where p.id = signs.paired_sign_id and p.contributor_id = (select auth.uid())))
   );
 
 -- ───────────── Confusions: what the camera guessed, and what told the two signs apart ─────────────
@@ -179,3 +180,26 @@ alter table public.recognition_feedback add column if not exists aspect text;
 do $$ begin
   alter table public.recognition_feedback add constraint recognition_feedback_aspect check (aspect is null or aspect in ('handshape', 'palm', 'location', 'movement', 'hands'));
 exception when duplicate_object then null; end $$;
+
+-- ───────────── Withdraw consent for all of a signer's takes (2026-12-11) ─────────────
+create or replace function public.set_training_consent(p_consent boolean)
+returns integer
+language plpgsql security definer set search_path = public as $$
+declare n integer;
+begin
+  if auth.uid() is null then raise exception 'not signed in'; end if;
+  insert into public.profiles (user_id, consent_training) values (auth.uid(), p_consent)
+    on conflict (user_id) do update set consent_training = excluded.consent_training, updated_at = now();
+  update public.signs set consent_training = p_consent where contributor_id = auth.uid();
+  get diagnostics n = row_count;
+  return n;
+end $$;
+revoke all on function public.set_training_consent(boolean) from public, anon;
+grant execute on function public.set_training_consent(boolean) to authenticated;
+
+-- ───────────── Reset to one sign per take, signed once (2026-12-11, migration archive_reset_one_sign_per_take) ─────────────
+-- Several takes were whole phrases (HOW-ARE-YOU, I-NEED-WATER...), which taught the camera that single signs look like
+-- them. Everything was ARCHIVED, not destroyed: all 24 ASL takes, the 19 seeded French Sign Language takes, 12 phrase
+-- meanings (11 recorded + the seeded "nice to meet you") and 2 feedback rows tied to them. The archive tables
+-- (signs_archive, concepts_archive, recognition_feedback_archive) have RLS on and no policies; videos stay in Storage.
+-- To restore: insert the rows back from the archive tables (drop the archived_at / archive_reason columns).

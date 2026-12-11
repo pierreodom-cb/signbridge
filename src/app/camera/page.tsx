@@ -50,6 +50,8 @@ const FINISH_MS = 1100;
 const REST_MS = 1600;
 // Beyond this, the closest sign is too far off to show as a guess.
 const GUESS_MAX = 2.2;
+// A sign moves: a stretch with less total movement than this (palm lengths) is hands resting, not a sign.
+const MIN_TRAVEL = 1;
 const CAMERA_KEY = "signbridge:cam:camera";
 
 const TAG_LABEL: Record<NmmTag, string> = {
@@ -135,6 +137,11 @@ export default function CameraPage() {
     (async () => {
       try {
         stream = await openCamera(facing);
+        if (stopped) {
+          // Turned off (or restarted) while the camera was opening: release it, or its light stays on.
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
         const v = video.current!;
         v.srcObject = stream;
         await v.play().catch(() => {});
@@ -149,7 +156,8 @@ export default function CameraPage() {
         let held = false;
         let shown: "waiting" | "signing" = "waiting";
         let lastQ = "";
-        let utt = 0;
+        let utt = Date.now(); // unique across camera restarts
+        let travel = 0;
         let finished = true; // between utterances
         let goneSince = 0;
         const show = (s: "waiting" | "signing") => {
@@ -164,7 +172,7 @@ export default function CameraPage() {
         };
         const emit = () => {
           const tags = nmm.end();
-          if (buf.length >= MIN_FRAMES && modelRef.current.templates.length) {
+          if (buf.length >= MIN_FRAMES && travel >= MIN_TRAVEL && modelRef.current.templates.length) {
             const f = features(buf);
             const cands = applyContrasts(modelRef.current, f, classify(modelRef.current, f, 5), contrastRef.current);
             const ok = decide(cands, tolRef.current);
@@ -180,7 +188,9 @@ export default function CameraPage() {
             if (ok && said && speakRef.current) speechSynthesis.speak(new SpeechSynthesisUtterance(said));
           }
           buf = [];
+          travel = 0;
         };
+        if (stopped) return;
         const p = new VisionPipeline({
           video: v,
           overlay: overlay.current,
@@ -199,8 +209,10 @@ export default function CameraPage() {
             const now = performance.now();
             if (raw) {
               gone = 0;
+              if (prev && now - prevT > 700) prev = null; // a gap (tab was hidden): not a measure of speed
               const dt = Math.max(1, now - prevT) / 1000;
-              const rate = prev ? rawMotion(prev, raw) / dt : 99;
+              const step = prev ? rawMotion(prev, raw) : 0;
+              const rate = prev ? step / dt : 99;
               prev = raw;
               prevT = now;
               if (rate < STILL_RATE) stillMs += dt * 1000;
@@ -211,12 +223,19 @@ export default function CameraPage() {
               if (held && stillMs >= REST_MS) finish(); // hands resting in view
               if (!held) {
                 buf.push(raw);
-                show("signing");
+                travel += step;
+                if (travel >= 0.3) show("signing");
                 // A pause (hands held still) after real movement ends the sign.
                 if (stillMs >= STILL_MS && buf.length > MIN_FRAMES + 4) {
-                  const drop = Math.max(0, Math.round(STILL_MS / 33) - 2);
-                  buf = buf.slice(0, Math.max(MIN_FRAMES, buf.length - drop));
-                  emit();
+                  if (travel >= MIN_TRAVEL) {
+                    const drop = Math.max(0, Math.round(STILL_MS / 33) - 2);
+                    buf = buf.slice(0, Math.max(MIN_FRAMES, buf.length - drop));
+                    emit();
+                  } else {
+                    nmm.end();
+                    buf = []; // hands resting in view: nothing was signed
+                    travel = 0;
+                  }
                   held = true;
                   show("waiting");
                 }
@@ -362,7 +381,7 @@ export default function CameraPage() {
               <span key={t} className="chip-in rounded-full bg-amber-400/90 text-black text-xs px-3 py-1 font-medium">⚠ {t}</span>
             ))}
             {quality && !issues.length && <span className="rounded-full bg-emerald-500/80 text-white text-xs px-3 py-1">✓ good framing</span>}
-            <span className="ml-auto rounded-full bg-black/60 text-white text-xs px-3 py-1">{concepts} signs · {model.variants.length} variants</span>
+            <span className="ml-auto rounded-full bg-black/60 text-white text-xs px-3 py-1">{concepts} sign{concepts === 1 ? "" : "s"} · {model.variants.length} form{model.variants.length === 1 ? "" : "s"}</span>
           </div>
         )}
         <div className="absolute bottom-0 inset-x-0 p-4 bg-gradient-to-t from-black/90 to-transparent text-white min-h-24 flex items-end">
@@ -385,7 +404,7 @@ export default function CameraPage() {
                 {loading
                   ? "Loading the community's signs…"
                   : model.templates.length === 0
-                    ? "The camera hasn't learned any ASL signs yet. Record some on Contribute (3 takes each), then come back."
+                    ? "The camera hasn't learned any ASL signs yet. Record some on Contribute (one sign per take, 3 takes each), then come back."
                     : recent && recent.chosen === null
                       ? "Saw a sign it doesn't know yet."
                       : "Sign, then pause or lower your hands: captions appear here"}

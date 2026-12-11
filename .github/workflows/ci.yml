@@ -1,0 +1,23 @@
+# Runs on every push and pull request: lint, type-check, engine tests, production build.
+# Vercel deploys main to production and every other branch to a preview URL; its build runs the same
+# lint + tests first (package.json "prebuild"), so a broken push never replaces the live site.
+name: CI
+on:
+  push:
+  pull_request:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
+        env:
+          # Public by design (the browser uses them); a placeholder is enough to build.
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder

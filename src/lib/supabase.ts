@@ -54,6 +54,8 @@ export type Sign = {
   is_deaf_contributor: boolean;
   score: number;
   status: "pending" | "verified" | "disputed";
+  /** Camera angle of the take: front, or turned 90° (side). */
+  view?: "front" | "side";
   created_at: string;
 };
 
