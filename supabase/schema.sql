@@ -1,8 +1,6 @@
 -- SignBridge: an open, community-verified dictionary of signs across sign languages.
 -- Run this whole file once in the Supabase SQL editor, then run seed.sql.
 
-create extension if not exists pg_trgm;
-
 -- ───────────── Tables ─────────────
 
 -- One row per sign language (ISO 639-3 code as the key).
@@ -51,7 +49,8 @@ create table if not exists public.signs (
 
 create index if not exists signs_concept_idx  on public.signs(concept_id);
 create index if not exists signs_language_idx on public.signs(language_code);
-create index if not exists concepts_english_trgm on public.concepts using gin (english gin_trgm_ops);
+create index if not exists signs_contributor_idx on public.signs(contributor_id);
+create index if not exists concepts_aliases_idx on public.concepts using gin (aliases);
 
 -- One vote per user per sign: +1 "this is correct", -1 "this is wrong".
 create table if not exists public.sign_votes (
@@ -61,6 +60,7 @@ create table if not exists public.sign_votes (
   created_at timestamptz not null default now(),
   primary key (sign_id, user_id)
 );
+create index if not exists sign_votes_user_idx on public.sign_votes(user_id);
 
 -- ───────────── Verification: votes drive status ─────────────
 
@@ -84,6 +84,7 @@ begin
   return null;
 end;
 $$;
+revoke execute on function public.recompute_sign_score() from public, anon, authenticated;
 
 drop trigger if exists sign_votes_score on public.sign_votes;
 create trigger sign_votes_score
@@ -95,6 +96,7 @@ for each row execute function public.recompute_sign_score();
 create or replace function public.match_terms(terms text[])
 returns setof public.concepts
 language sql stable
+set search_path = public
 as $$
   select c.* from public.concepts c
   where lower(c.english) = any(terms) or c.aliases && terms;
@@ -121,19 +123,19 @@ create policy "signs readable" on public.signs for select using (true);
 drop policy if exists "contributors add signs" on public.signs;
 create policy "contributors add signs" on public.signs
   for insert to authenticated
-  with check (contributor_id = auth.uid() and status = 'pending' and score = 0);
+  with check (contributor_id = (select auth.uid()) and status = 'pending' and score = 0);
 drop policy if exists "contributors delete own signs" on public.signs;
 create policy "contributors delete own signs" on public.signs
-  for delete to authenticated using (contributor_id = auth.uid());
+  for delete to authenticated using (contributor_id = (select auth.uid()));
 
 drop policy if exists "votes readable" on public.sign_votes;
 create policy "votes readable" on public.sign_votes for select using (true);
 drop policy if exists "users vote" on public.sign_votes;
 create policy "users vote" on public.sign_votes
-  for insert to authenticated with check (user_id = auth.uid());
+  for insert to authenticated with check (user_id = (select auth.uid()));
 drop policy if exists "users change vote" on public.sign_votes;
 create policy "users change vote" on public.sign_votes
-  for update to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+  for update to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
 
 -- ───────────── Storage: public bucket for sign videos ─────────────
 
@@ -142,14 +144,11 @@ values ('sign-videos', 'sign-videos', true, 52428800,
         array['video/webm','video/mp4','video/quicktime','image/gif'])
 on conflict (id) do nothing;
 
-drop policy if exists "sign videos public read" on storage.objects;
-create policy "sign videos public read" on storage.objects
-  for select using (bucket_id = 'sign-videos');
-
+-- Public bucket: files are served by public URL, so no broad SELECT policy (avoids listing the bucket).
 drop policy if exists "users upload to own folder" on storage.objects;
 create policy "users upload to own folder" on storage.objects
   for insert to authenticated
-  with check (bucket_id = 'sign-videos' and (storage.foldername(name))[1] = auth.uid()::text);
+  with check (bucket_id = 'sign-videos' and (storage.foldername(name))[1] = (select auth.uid())::text);
 
 -- ───────────── Realtime: live contribution feed ─────────────
 
