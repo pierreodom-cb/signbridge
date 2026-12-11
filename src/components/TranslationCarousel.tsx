@@ -85,7 +85,7 @@ export default function TranslationCarousel() {
           const l = byCode[s.language_code];
           const c = s.concepts;
           return (
-            <li key={s.id} className="snap-start shrink-0 w-64 rounded-2xl bg-surface border border-black/10 overflow-hidden flex flex-col enter">
+            <li key={s.id} className="snap-start shrink-0 w-[min(16rem,72vw)] rounded-2xl bg-surface border border-black/10 overflow-hidden flex flex-col enter">
               <video
                 src={signVideoSrc(s)!}
                 className="aspect-video w-full bg-black object-contain"
