@@ -22,7 +22,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
             <Link href="/" className="font-semibold tracking-tight text-lg flex items-center gap-2">
               <span aria-hidden className="text-2xl">🤟</span> SignBridge
             </Link>
-            <div className="flex gap-5 text-sm ml-auto">
+            <div className="flex gap-4 text-sm ml-auto items-center overflow-x-auto whitespace-nowrap">
               <Link href="/" className="hover:text-accent">Translate</Link>
               <Link href="/camera" className="hover:text-accent">Camera</Link>
               <Link href="/coverage" className="hover:text-accent">Coverage</Link>
