@@ -1,48 +1,23 @@
 "use client";
 
-import { loadHandLandmarker, nextTimestamp, resample, toFrame, type Sequence } from "@/lib/hands";
+import { compactRaw, FEATURE_VERSION, featurize } from "@/lib/engine";
 import { ensureUser, supabase } from "@/lib/supabase";
+import { rawFromClip } from "@/lib/vision";
 
 /**
- * Plays an openly licensed clip (CORS-enabled, e.g. Wikimedia Commons) through hand tracking
- * and stores its landmark fingerprint, so the camera translator can recognize that sign.
+ * Plays an openly licensed clip (CORS-enabled, e.g. Wikimedia Commons) through hand + body tracking
+ * and stores its landmarks, so the camera translator can recognize that sign.
  */
 export async function teachFromClip(signId: string, url: string, onProgress?: (frames: number) => void) {
   await ensureUser();
-  const lm = await loadHandLandmarker();
-  const v = document.createElement("video");
-  v.crossOrigin = "anonymous";
-  v.muted = true;
-  v.playsInline = true;
-  v.preload = "auto";
-  // Keep it in the DOM (off-screen) so every browser decodes frames.
-  v.style.cssText = "position:fixed;left:-9999px;top:0;width:640px;height:360px;";
-  document.body.appendChild(v);
-  v.src = url;
-  try {
-    await new Promise<void>((res, rej) => {
-      v.onloadeddata = () => res();
-      v.onerror = () => rej(new Error("Could not load the clip for hand tracking."));
-    });
-    // Step through the clip by seeking (~12 fps): works even when the tab is in the background.
-    const frames: Sequence = [];
-    const step = 1 / 12;
-    for (let t = 0; t < v.duration; t += step) {
-      await new Promise<void>((res) => {
-        v.onseeked = () => res();
-        v.currentTime = t;
-      });
-      const f = toFrame(lm.detectForVideo(v, nextTimestamp(1000 / 12)));
-      if (f) {
-        frames.push(f);
-        onProgress?.(frames.length);
-      }
-    }
-    if (frames.length < 8) throw new Error(`Only ${frames.length} frames with hands detected: not enough to learn from.`);
-    const { data, error } = await supabase.rpc("teach_sign", { p_sign_id: signId, p_landmarks: resample(frames) });
-    if (error) throw error;
-    return { frames: frames.length, saved: data as boolean };
-  } finally {
-    v.remove();
-  }
+  const raw = await rawFromClip(url, onProgress);
+  if (raw.length < 8) throw new Error(`Only ${raw.length} frames with hands detected: not enough to learn from.`);
+  const { data, error } = await supabase.rpc("teach_sign", {
+    p_sign_id: signId,
+    p_landmarks: featurize(raw, "full"),
+    p_raw: compactRaw(raw),
+    p_version: FEATURE_VERSION,
+  });
+  if (error) throw error;
+  return { frames: raw.length, saved: data as boolean };
 }

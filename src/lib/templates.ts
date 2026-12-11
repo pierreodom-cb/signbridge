@@ -1,0 +1,80 @@
+"use client";
+
+import { makeTemplate, type RawFrame, type Template } from "@/lib/engine";
+import { ASL, supabase } from "@/lib/supabase";
+
+export type Item = { id: string; gloss: string; english: string; conceptId: number };
+
+/** Every ASL recording the camera may learn from: signer consented to training, not disputed. */
+export async function loadAslTemplates(): Promise<Template<Item>[]> {
+  const { data, error } = await supabase
+    .from("signs")
+    .select("id, gloss, concept_id, contributor_id, status, landmarks, raw_landmarks, concepts(english)")
+    .eq("language_code", ASL)
+    .not("landmarks", "is", null)
+    .eq("consent_training", true)
+    .neq("status", "disputed");
+  if (error) throw error;
+  return (data ?? [])
+    .map((s: any) =>
+      makeTemplate<Item>({
+        id: s.id,
+        concept: String(s.concept_id),
+        item: { id: s.id, gloss: s.gloss, english: s.concepts?.english ?? s.gloss.toLowerCase(), conceptId: s.concept_id },
+        signer: s.contributor_id,
+        verified: s.status === "verified",
+        raw: s.raw_landmarks,
+        legacy: s.raw_landmarks ? null : s.landmarks,
+      }),
+    )
+    .filter(Boolean) as Template<Item>[];
+}
+
+// ───────────── Personal adaptation (stays on this device) ─────────────
+// When a user taps the right answer after a miss, that take is kept locally and joins the model
+// as "your" variant of the sign: few-shot adaptation to how *this* person signs.
+
+const KEY = "signbridge:personal:v2";
+const MAX = 40;
+type PersonalTake = { item: Item; raw: RawFrame[]; at: number };
+
+function read(): PersonalTake[] {
+  try {
+    return JSON.parse(localStorage.getItem(KEY) ?? "[]");
+  } catch {
+    return [];
+  }
+}
+
+export function personalTemplates(): Template<Item>[] {
+  return read()
+    .map((p, i) =>
+      makeTemplate<Item>({
+        id: `me-${i}-${p.at}`,
+        concept: String(p.item.conceptId),
+        item: p.item,
+        signer: "me",
+        verified: false,
+        personal: true,
+        raw: p.raw,
+      }),
+    )
+    .filter(Boolean) as Template<Item>[];
+}
+
+export function savePersonal(item: Item, raw: RawFrame[]) {
+  const all = [...read(), { item, raw, at: Date.now() }].slice(-MAX);
+  try {
+    localStorage.setItem(KEY, JSON.stringify(all));
+  } catch {
+    localStorage.setItem(KEY, JSON.stringify(all.slice(-MAX / 2)));
+  }
+}
+
+export function personalCount() {
+  return read().length;
+}
+
+export function clearPersonal() {
+  localStorage.removeItem(KEY);
+}

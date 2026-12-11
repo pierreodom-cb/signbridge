@@ -8,6 +8,16 @@ import Recorder, { type Recording } from "./Recorder";
 
 const slugify = (s: string) => s.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
+const SIGNER_TYPES = [
+  ["deaf", "Deaf"],
+  ["hard_of_hearing", "Hard of hearing"],
+  ["coda", "CODA (child of Deaf adults)"],
+  ["interpreter", "Interpreter"],
+  ["fluent_hearing", "Fluent hearing signer"],
+  ["learner", "Learning ASL"],
+] as const;
+const TAKES_GOAL = 3;
+
 export default function ContributeForm() {
   const params = useSearchParams();
   const router = useRouter();
@@ -21,7 +31,9 @@ export default function ContributeForm() {
   const [movement, setMovement] = useState("");
   const [notes, setNotes] = useState("");
   const [name, setName] = useState("");
-  const [deaf, setDeaf] = useState(false);
+  const [signerType, setSignerType] = useState("");
+  const [region, setRegion] = useState("");
+  const [consentTraining, setConsentTraining] = useState(true);
   const [recording, setRecording] = useState<Recording | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [isError, setIsError] = useState(false);
@@ -29,6 +41,7 @@ export default function ContributeForm() {
   const fail = (msg: string) => { setStatus(msg); setIsError(true); setErrKey((k) => k + 1); };
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState<string[]>([]);
+  const takesOf = (g: string) => saved.filter((x) => x === g).length;
 
   useEffect(() => {
     if (!isConfigured) return;
@@ -42,7 +55,9 @@ export default function ContributeForm() {
     });
     const n = localStorage.getItem("signbridge:name");
     if (n) setName(n);
-    setDeaf(localStorage.getItem("signbridge:deaf") === "1");
+    setSignerType(localStorage.getItem("signbridge:signerType") ?? (localStorage.getItem("signbridge:deaf") === "1" ? "deaf" : ""));
+    setRegion(localStorage.getItem("signbridge:region") ?? "");
+    setConsentTraining(localStorage.getItem("signbridge:consentTraining") !== "0");
   }, [params]);
 
   async function submit(e: React.FormEvent) {
@@ -54,6 +69,15 @@ export default function ContributeForm() {
     setBusy(true);
     try {
       const user = await ensureUser();
+      // Signer profile (private): weights this person's votes (Deaf-led verification) and records consent.
+      await supabase.from("profiles").upsert({
+        user_id: user.id,
+        display_name: name || null,
+        region: region || null,
+        signer_type: signerType || null,
+        consent_training: consentTraining,
+        updated_at: new Date().toISOString(),
+      });
       setStatus("Saving meaning…");
       let concept = concepts.find((c) => c.english.toLowerCase() === conceptText.trim().toLowerCase());
       if (!concept) {
@@ -87,19 +111,30 @@ export default function ContributeForm() {
         notes: notes || null,
         video_path: path,
         contributor_name: name || null,
-        is_deaf_contributor: deaf,
-        landmarks: recording.landmarks.length ? recording.landmarks : null,
+        is_deaf_contributor: signerType === "deaf" || signerType === "hard_of_hearing",
+        landmarks: recording.landmarks,
+        raw_landmarks: recording.raw.length ? recording.raw : null,
+        feature_version: 2,
+        region: region || null,
+        consent_training: consentTraining,
       });
       if (error) throw error;
       localStorage.setItem("signbridge:name", name);
-      localStorage.setItem("signbridge:deaf", deaf ? "1" : "0");
-      setSaved((s) => [(gloss || concept!.english).toUpperCase(), ...s]);
-      setStatus(null);
+      localStorage.setItem("signbridge:signerType", signerType);
+      localStorage.setItem("signbridge:region", region);
+      localStorage.setItem("signbridge:consentTraining", consentTraining ? "1" : "0");
+      const g = (gloss || concept!.english).toUpperCase();
+      setSaved((s) => [g, ...s]);
       setRecording(null);
-      setConceptText("");
-      setGloss("");
-      setVariant(""); setHandshape(""); setLocation(""); setMovement(""); setNotes("");
-      router.replace("/contribute");
+      // Keep the meaning so the next take of the same sign is one click away.
+      const n = takesOf(g) + 1;
+      setStatus(n < TAKES_GOAL ? `Take ${n} of ${TAKES_GOAL} saved for ${g}. Record it again, a little differently (speed, size, position).` : `${n} takes saved for ${g}. Pick the next sign.`);
+      if (n >= TAKES_GOAL) {
+        setConceptText("");
+        setGloss("");
+        setVariant(""); setHandshape(""); setLocation(""); setMovement(""); setNotes("");
+        router.replace("/contribute");
+      }
     } catch (err) {
       fail(err instanceof Error ? err.message : JSON.stringify(err));
     } finally {
@@ -115,8 +150,10 @@ export default function ContributeForm() {
         <Recorder onRecorded={setRecording} />
         {saved.length > 0 && (
           <div key={saved.length} className="chip-in rounded-2xl bg-emerald-50 border border-emerald-200 p-4 text-sm">
-            <p className="font-medium text-emerald-900">Saved this session (record the next one):</p>
-            <p className="font-mono mt-1">{saved.join(" · ")}</p>
+            <p className="font-medium text-emerald-900">Saved this session:</p>
+            <p className="font-mono mt-1">
+              {[...new Set(saved)].map((g) => `${g} ×${takesOf(g)}`).join(" · ")}
+            </p>
             <Link href="/camera" className="underline text-emerald-900 mt-2 inline-block">Test them in the camera translator →</Link>
           </div>
         )}
@@ -146,18 +183,31 @@ export default function ContributeForm() {
           Notes <span className="text-black/40 font-normal">(facial grammar, usage, cultural context)</span>
           <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} className={input} maxLength={500} />
         </label>
-        <div className="grid grid-cols-2 gap-3 items-end">
+        <fieldset className="grid grid-cols-2 gap-3 items-end rounded-2xl border border-black/10 p-3">
+          <legend className="px-1 text-xs text-black/50">About you (private, kept on your profile)</legend>
           <label className="text-sm font-medium">
             Your name <span className="text-black/40 font-normal">(credit)</span>
             <input value={name} onChange={(e) => setName(e.target.value)} className={input} maxLength={60} />
           </label>
-          <label className="text-sm flex items-center gap-2 pb-2">
-            <input type="checkbox" checked={deaf} onChange={(e) => setDeaf(e.target.checked)} className="w-4 h-4" />
-            I am Deaf / a native signer
+          <label className="text-sm font-medium">
+            I am
+            <select value={signerType} onChange={(e) => setSignerType(e.target.value)} className={input}>
+              <option value="">Prefer not to say</option>
+              {SIGNER_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
           </label>
-        </div>
+          <label className="text-sm font-medium">
+            Where you learned to sign <span className="text-black/40 font-normal">(region)</span>
+            <input value={region} onChange={(e) => setRegion(e.target.value)} className={input} placeholder="Austin, TX" maxLength={80} />
+          </label>
+          <label className="text-sm flex items-start gap-2 pb-2">
+            <input type="checkbox" checked={consentTraining} onChange={(e) => setConsentTraining(e.target.checked)} className="w-4 h-4 mt-0.5" />
+            <span>Use my takes to teach SignBridge&rsquo;s camera <span className="block text-xs text-black/50">You can withdraw them any time.</span></span>
+          </label>
+          <p className="col-span-2 text-xs text-black/50">Deaf and hard-of-hearing signers&rsquo; approvals count double when verifying signs, and every verified sign needs at least one.</p>
+        </fieldset>
         <button disabled={busy || !recording} className={`rounded-xl bg-accent text-white py-3.5 font-medium disabled:opacity-50 mt-2 shadow-sm shadow-accent/30 ${busy ? "shimmer" : ""}`}>
-          {busy ? <><span className="spinner mr-2" aria-hidden />Saving…</> : recording ? "Publish ASL sign (CC BY 4.0)" : "Record an ASL sign to publish"}
+          {busy ? <><span className="spinner mr-2" aria-hidden />Saving…</> : recording ? `Publish take ${takesOf((gloss || conceptText).toUpperCase()) + 1} (CC BY 4.0)` : "Record an ASL sign to publish"}
         </button>
         {status && <p key={errKey} role={isError ? "alert" : "status"} className={`text-sm ${isError ? "shake text-rose-700 font-medium" : "text-black/70"}`}>{status}</p>}
       </div>

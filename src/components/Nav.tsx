@@ -8,6 +8,7 @@ const LINKS = [
   { href: "/camera", label: "ASL → English" },
   { href: "/decipher", label: "Decipher" },
   { href: "/coverage", label: "Dictionary" },
+  { href: "/learned", label: "How it learns" },
   { href: "/learn", label: "Deaf culture" },
 ];
 
