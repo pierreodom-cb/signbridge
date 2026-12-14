@@ -34,7 +34,21 @@ export const LONG_TAKE_MS = 3200;
 const CAMERA_KEY = "signbridge:cam:contribute"; // camera was on: turn it back on after navigating away and back
 const BACKDROP_KEY = "signbridge:backdrop";
 
-export default function Recorder({ onRecorded, view = "front" }: { onRecorded: (r: Recording | null) => void; view?: View }) {
+export default function Recorder({ onRecorded, view = "front", takeKey = "", auto = false, maxMs = MAX_MS, cue, action, children }: {
+  onRecorded: (r: Recording | null) => void;
+  view?: View;
+  /** Changes when the next take is due: the picture goes back to live. */
+  takeKey?: string;
+  /** Start the next take's countdown by itself when takeKey changes. */
+  auto?: boolean;
+  maxMs?: number;
+  /** What's being signed, shown in the band above the picture. */
+  cue?: string;
+  /** Shown straight under a finished take, above "Record again". */
+  action?: React.ReactNode;
+  /** Guidance under the picture, in place of "One sign, one time". */
+  children?: React.ReactNode;
+}) {
   const live = useRef<HTMLVideoElement>(null);
   const overlay = useRef<HTMLCanvasElement>(null);
   const composite = useRef<HTMLCanvasElement>(null);
@@ -59,11 +73,32 @@ export default function Recorder({ onRecorded, view = "front" }: { onRecorded: (
   const recording = useRef(false);
   const stopRef = useRef<() => void>(() => {});
 
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const run = useRef(0); // a countdown that has been overtaken stops itself
+
+  useEffect(() => () => void (preview && URL.revokeObjectURL(preview)), [preview]);
   useEffect(() => () => stream?.getTracks().forEach((t) => t.stop()), [stream]);
   useEffect(() => {
     alive.current = true;
-    return () => void (alive.current = false);
+    return () => {
+      alive.current = false;
+      clearTimeout(timer.current);
+      stopRef.current();
+    };
   }, []);
+
+  // The last take was published (or another sign was picked): back to the live picture.
+  const shownKey = useRef(takeKey);
+  useEffect(() => {
+    if (shownKey.current === takeKey) return;
+    shownKey.current = takeKey;
+    run.current++;
+    stopRef.current();
+    setPreview(null);
+    setPhase("idle");
+    if (auto && stream) record();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [takeKey]);
 
   // Remembered backdrop choice; reopen the camera if it was on before navigating to another page and back.
   useEffect(() => {
@@ -159,13 +194,15 @@ export default function Recorder({ onRecorded, view = "front" }: { onRecorded: (
   }
 
   async function record() {
-    if (!stream) return;
+    if (!stream || recording.current) return;
+    const mine = ++run.current;
     onRecorded(null);
     setPreview(null);
     setPhase("countdown");
     for (let i = 3; i > 0; i--) {
       setCount(i);
       await new Promise((r) => setTimeout(r, 700));
+      if (!alive.current || run.current !== mine) return; // left the page, or moved to another sign
     }
     if (document.visibilityState === "hidden") return setPhase("idle"); // left the tab during the countdown
     const mime = MediaRecorder.isTypeSupported("video/webm") ? "video/webm" : "video/mp4";
@@ -176,6 +213,9 @@ export default function Recorder({ onRecorded, view = "front" }: { onRecorded: (
     rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
     rec.onstop = () => {
       recording.current = false;
+      clearTimeout(timer.current); // or it would cut the next take short
+      if (!alive.current) return;
+      if (run.current !== mine) return pipe.current?.lockBackdrop(false); // moved to another sign mid-take
       pipe.current?.lockBackdrop(false);
       if (aborted.current) {
         aborted.current = false;
@@ -202,12 +242,18 @@ export default function Recorder({ onRecorded, view = "front" }: { onRecorded: (
     setHandsSeen(0);
     setError(null);
     pipe.current?.lockBackdrop(true);
+    try {
+      rec.start();
+    } catch {
+      pipe.current?.lockBackdrop(false);
+      setPhase("idle");
+      return setError("The camera stopped. Turn it on again and record the take once more.");
+    }
     recording.current = true;
     buzz("go");
     setPhase("recording");
-    rec.start();
     stopRef.current = () => rec.state === "recording" && rec.stop();
-    setTimeout(() => stopRef.current(), MAX_MS);
+    timer.current = setTimeout(() => stopRef.current(), maxMs);
   }
 
   const issues = quality ? [quality.light !== "ok" ? QUALITY_TEXT[quality.light] : null, quality.framing !== "ok" ? QUALITY_TEXT[quality.framing] : null].filter(Boolean) : [];
@@ -218,9 +264,9 @@ export default function Recorder({ onRecorded, view = "front" }: { onRecorded: (
     <div className="flex flex-col gap-3">
       {/* Cues a signer can catch from a few steps back. They go around the picture, never on it: signs are made
           up to the top of the head. */}
-      {stream && (
-        <p role="status" className={`rounded-lg py-2 text-center text-2xl font-bold ${phase === "recording" ? "bg-mark" : phase === "countdown" ? "bg-foreground text-white" : "bg-accent/10"}`}>
-          {{ idle: "Show your head and waist", countdown: "Get ready", recording: "Sign now", done: "Here's your take" }[phase]}
+      {(stream || cue) && (
+        <p role="status" className={`rounded-lg py-2 text-center font-bold ${cue ? "text-5xl leading-tight" : "text-2xl"} ${phase === "recording" ? "bg-mark" : phase === "countdown" ? "bg-foreground text-white" : "bg-accent/10"}`}>
+          {{ idle: cue ?? "Show your head and waist", countdown: cue ?? "Get ready", recording: cue ?? "Sign now", done: cue ?? "Here's your take" }[phase]}
         </p>
       )}
       <div className="relative sign-frame aspect-[4/3]" data-live={phase === "recording"}>
@@ -235,39 +281,21 @@ export default function Recorder({ onRecorded, view = "front" }: { onRecorded: (
             className={`absolute left-1/2 -translate-x-1/2 top-[12%] h-[82%] border-2 border-dashed border-white/40 pointer-events-none transition-[width,border-radius] duration-300 ${view === "side" ? "w-[30%] rounded-t-[40%]" : "w-[58%] rounded-t-[45%]"}`}
           />
         )}
-        {stream && phase !== "done" && view === "side" && (
-          <div className="chip-in absolute top-3 inset-x-3 rounded-xl bg-black/70 text-white text-sm px-3 py-2 text-center">
-            ↻ Turn 90° so your <b>signing hand is closest to the camera</b>, then sign toward where the person would stand.
-          </div>
-        )}
         {preview && phase === "done" && <video src={preview} autoPlay loop muted playsInline className="w-full h-full object-cover -scale-x-100" />}
         {!stream && (
           <button type="button" onClick={start} className="absolute inset-0 m-auto h-fit min-h-12 w-fit rounded-lg bg-mark px-5 text-lg font-bold">
             Turn on camera
           </button>
         )}
-        {stream && phase === "idle" && (
-          <div className="absolute bottom-3 inset-x-3 flex flex-wrap gap-1.5">
-            {issues.map((t) => (
-              <span key={t} className="chip-in rounded-full bg-amber-400/90 text-black text-xs px-3 py-1 font-medium">⚠ {t}</span>
-            ))}
-            {quality && !issues.length && <span className="rounded-full bg-emerald-500/80 text-white text-xs px-3 py-1">✓ head and shoulders in frame</span>}
-            {turnedOk === true && <span className="rounded-full bg-emerald-500/80 text-white text-xs px-3 py-1">✓ {view === "side" ? "side view" : "facing the camera"}</span>}
-            {turnedOk === false && (
-              <span className="chip-in rounded-full bg-amber-400/90 text-black text-xs px-3 py-1 font-medium">
-                ⚠ {view === "side" ? "Turn further: shoulders should line up" : "Face the camera"}
-              </span>
-            )}
-          </div>
-        )}
         {phase === "countdown" && (
           <div className="absolute inset-x-0 bottom-4 text-center text-8xl font-bold text-white [text-shadow:0_0_12px_black]" aria-hidden><span key={count} className="pop inline-block">{count}</span></div>
         )}
       </div>
       <div className="h-4 overflow-hidden rounded-lg" aria-hidden>
-        {phase === "recording" && <div className="cue-time h-full bg-mark" style={{ animationDuration: `${MAX_MS}ms` }} />}
+        {phase === "recording" && <div className="cue-time h-full bg-mark" style={{ animationDuration: `${maxMs}ms` }} />}
       </div>
-      {error && <p className="text-sm text-rose-700">{error}</p>}
+      {phase === "done" && action}
+      {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
       {stream && (
         <div className="flex flex-wrap gap-2 items-center">
           {phase === "recording" ? (
@@ -321,6 +349,17 @@ export default function Recorder({ onRecorded, view = "front" }: { onRecorded: (
           )}
         </div>
       )}
+      {stream && phase !== "done" && view === "side" && (
+        <p className="text-lg"><b>Turn to the side</b>, with your signing hand closest to the camera. Sign toward where the other person would stand.</p>
+      )}
+      {stream && phase !== "done" && (
+        <p className="flex min-h-7 flex-wrap gap-x-4 gap-y-1 font-semibold">
+          {issues.map((t) => <span key={t} className="rounded-lg bg-mark px-2">{t}</span>)}
+          {quality && !issues.length && <span className="text-emerald-800">✓ I can see you</span>}
+          {turnedOk === true && <span className="text-emerald-800">✓ {view === "side" ? "Side view" : "Facing the camera"}</span>}
+          {turnedOk === false && <span className="rounded-lg bg-mark px-2">{view === "side" ? "Turn further: line up your shoulders" : "Face the camera"}</span>}
+        </p>
+      )}
       {cleanBg && stream && backdrop && (
         <p className="text-xs text-black/65">
           {backdrop.auto ? `Auto backdrop: ${backdrop.name}, picked to stand out from your skin${backdrop.shirt ? ` and ${backdrop.shirt} top` : ""}.` : `${backdrop.name[0].toUpperCase()}${backdrop.name.slice(1)} backdrop.`}
@@ -332,6 +371,8 @@ export default function Recorder({ onRecorded, view = "front" }: { onRecorded: (
           A solid top in a colour that contrasts with your skin helps, which is why interpreters wear solid dark or bright colours.
         </p>
       )}
+      {children ?? (
+        <>
       <div className="border-l-8 border-mark pl-4" role="note">
         <p className="text-lg font-bold">One sign, one time.</p>
         <p className="mt-1">Start with your hands down. Sign the word once. Put your hands down.</p>
@@ -345,6 +386,8 @@ export default function Recorder({ onRecorded, view = "front" }: { onRecorded: (
           out from your skin and clothes, in the saved video too. The camera learns from the outline of your hands and body.
         </p>
       </details>
+        </>
+      )}
     </div>
   );
 }

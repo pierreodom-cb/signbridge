@@ -5,18 +5,19 @@ import { useEffect, useRef, useState } from "react";
 import AnswerButtons from "@/components/AnswerButtons";
 import { RegionSelect } from "@/components/RegionPicker";
 import { SignVideo } from "@/components/SignCard";
+import { recordHref, isLetter, wordOf } from "@/lib/alphabet";
 import { buzz } from "@/lib/buzz";
 import { parseRegion } from "@/lib/regions";
 import { ANSWERS, dayKey, pickReviews, type Answer, type Reviewable } from "@/lib/review";
 import { savedSigner, saveSigner, sendAnswer, SIGNER_TYPES } from "@/lib/signer";
-import { ASL, supabase, type Sign } from "@/lib/supabase";
+import { ASL, errorText as message, SIGN_COLUMNS, supabase, type Sign } from "@/lib/supabase";
 
 // Today's signs stay the same after a refresh. "I don't know this sign" is remembered here and never sent.
 const DAY_KEY = "signbridge:dailyReview";
 const SKIP_KEY = "signbridge:reviewSkipped";
 type Done = Answer | "skip";
 type Day = { day: string; ids: string[]; done: Record<string, Done> };
-type Item = Sign & { concepts: { english: string; slug: string } | null };
+type Item = Sign & { concepts: { english: string; slug: string; category: string } | null };
 
 function stored<T>(key: string, fallback: T): T {
   try {
@@ -45,14 +46,12 @@ async function loadDay(): Promise<{ day: Day; items: Item[] }> {
     localStorage.setItem(DAY_KEY, JSON.stringify(day));
   }
   if (!day.ids.length) return { day, items: [] };
-  const { data, error } = await supabase.from("signs").select("*, concepts(english, slug)").in("id", day.ids);
+  const { data, error } = await supabase.from("signs").select(`${SIGN_COLUMNS}, concepts(english, slug, category)`).in("id", day.ids);
   if (error) throw error;
   // A sign its owner has since deleted simply drops out.
-  const byId = new Map(((data ?? []) as Item[]).map((s) => [s.id, s]));
+  const byId = new Map(((data ?? []) as unknown as Item[]).map((s) => [s.id, s]));
   return { day, items: day.ids.flatMap((id) => byId.get(id) ?? []) };
 }
-
-const message = (e: unknown) => (e as { message?: string })?.message ?? String(e);
 
 export default function Review() {
   const [ready, setReady] = useState<boolean | null>(null); // has this person said who they are?
@@ -123,7 +122,7 @@ export default function Review() {
 
   const current = items.find((s) => s.id === changing) ?? items.find((s) => !day.done[s.id]);
   const answered = items.filter((s) => day.done[s.id] && s.id !== current?.id);
-  const word = (s: Item) => s.concepts?.english ?? s.gloss.toLowerCase();
+  const word = (s: Item) => (s.concepts ? wordOf(s.concepts) : s.gloss.toLowerCase());
 
   return (
     <div className="flex flex-col gap-6">
@@ -133,7 +132,7 @@ export default function Review() {
           <div className="mt-5 flex flex-col gap-4">
             <div>
               <p className="text-sm text-black/65">Sign {items.indexOf(current) + 1} of {items.length}</p>
-              <h2 className="mt-1 text-3xl font-bold">Is this a sign for &ldquo;{word(current)}&rdquo;?</h2>
+              <h2 className="mt-1 text-3xl font-bold">{current.concepts && isLetter(current.concepts) ? <>Is this the letter {word(current)}?</> : <>Is this a sign for &ldquo;{word(current)}&rdquo;?</>}</h2>
               <p className="mt-1 text-sm text-black/65">
                 {[
                   current.contributor_name && `Signed by ${current.contributor_name}`,
@@ -181,7 +180,7 @@ export default function Review() {
                   <span className="text-black/65">{done === "skip" ? "Skipped" : ANSWERS.find((a) => a.id === done)!.label}</span>
                   <span className="ml-auto flex gap-4">
                     {(done === "valid" || done === "wrong") && s.concepts && (
-                      <Link href={`/contribute?concept=${s.concepts.slug}`} className="hit text-accent underline">Record your version</Link>
+                      <Link href={recordHref(s.concepts)} className="hit text-accent underline">Record your version</Link>
                     )}
                     <button type="button" disabled={busy} onClick={() => show(s.id)} className="hit text-black/65 underline">Change</button>
                   </span>
@@ -195,7 +194,7 @@ export default function Review() {
   );
 }
 
-/** Asked once. Answers are weighted by this, and a sign needs a Deaf or hard-of-hearing approval to be verified. */
+/** Asked once. Answers are weighted by this, and a sign needs a Deaf or hard-of-hearing approval to be approved. */
 function AboutYou({ onSaved }: { onSaved: () => void }) {
   const [type, setType] = useState("");
   const [region, setRegion] = useState<string | null>(() => savedSigner().region);

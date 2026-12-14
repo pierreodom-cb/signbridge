@@ -1,6 +1,7 @@
 "use client";
 
 import { makeTemplate, type Contrast, type RawFrame, type Template, type View } from "@/lib/engine";
+import { isLetter } from "@/lib/alphabet";
 import { ASL, supabase } from "@/lib/supabase";
 
 export type Item = { id: string; gloss: string; english: string; conceptId: number; view?: View };
@@ -9,13 +10,16 @@ export type Item = { id: string; gloss: string; english: string; conceptId: numb
 export async function loadAslTemplates(): Promise<Template<Item>[]> {
   const { data, error } = await supabase
     .from("signs")
-    .select("id, gloss, concept_id, contributor_id, status, view, region, landmarks, raw_landmarks, concepts(english)")
+    .select("id, gloss, concept_id, contributor_id, status, view, region, landmarks, raw_landmarks, concepts(english, category)")
     .eq("language_code", ASL)
     .not("landmarks", "is", null)
     .eq("consent_training", true)
     .neq("status", "disputed");
   if (error) throw error;
+  // Letters are held still, and this camera reads movement: until it can read fingerspelling, a letter in the list
+  // could only be mistaken for a word.
   return (data ?? [])
+    .filter((s: any) => !s.concepts || !isLetter(s.concepts))
     .map((s: any) =>
       makeTemplate<Item>({
         id: s.id,

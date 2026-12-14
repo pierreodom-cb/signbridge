@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import SignTile, { PlayHint } from "@/components/SignTile";
+import { isLetter, LETTERS, matchesSearch, recordHref, wordOf } from "@/lib/alphabet";
 import { nearness, parseRegion, signRank } from "@/lib/regions";
 import { useSaved } from "@/lib/saved";
-import { ASL, signVideoSrc, supabase, type Concept, type Sign } from "@/lib/supabase";
+import { ASL, SIGN_COLUMNS, signVideoSrc, supabase, type Concept, type Sign } from "@/lib/supabase";
 import { useRegion } from "@/lib/useRegion";
 
 const PAGE = 24;
@@ -24,13 +25,13 @@ export default function DictionaryPage() {
     let live = true;
     Promise.all([
       supabase.from("concepts").select("*").order("english"),
-      supabase.from("signs").select("*").eq("language_code", ASL),
+      supabase.from("signs").select(SIGN_COLUMNS).eq("language_code", ASL),
     ]).then(([c, s]) => {
       if (!live) return;
       if (c.error || s.error) return setFailed(true);
       setFailed(false);
       setConcepts(c.data);
-      setSigns(s.data);
+      setSigns(s.data as unknown as Sign[]);
     });
     return () => {
       live = false;
@@ -50,10 +51,11 @@ export default function DictionaryPage() {
 
   const q = filter.trim().toLowerCase();
   const shown = (concepts ?? []).filter(
-    (c) => (!onlySaved || saved.includes(c.slug)) && (!q || c.english.toLowerCase().includes(q) || c.aliases.some((a) => a.includes(q))),
+    (c) => (!onlySaved || saved.includes(c.slug)) && (!q || matchesSearch(c, q)),
   );
-  const signed = shown.filter((c) => best.has(c.id));
-  const wanted = shown.filter((c) => !best.has(c.id));
+  const letters = shown.filter(isLetter).sort((a, b) => a.slug.localeCompare(b.slug));
+  const signed = shown.filter((c) => !isLetter(c) && best.has(c.id));
+  const wanted = shown.filter((c) => !isLetter(c) && !best.has(c.id));
 
   const detail = (c: Concept) => {
     const { sign, ways } = best.get(c.id)!;
@@ -93,6 +95,31 @@ export default function DictionaryPage() {
           </ul>
           {signed.length > limit && (
             <button type="button" onClick={() => setLimit(limit + PAGE)} className="mt-6 min-h-12 rounded-lg border-2 border-accent/30 bg-surface px-5 font-semibold">Show more signs</button>
+          )}
+        </section>
+      )}
+
+      {letters.length > 0 && (
+        <section aria-labelledby="alphabet">
+          <h2 id="alphabet" className="text-2xl font-bold">Fingerspelled alphabet</h2>
+          {letters.some((c) => best.has(c.id)) ? (
+            <ul className="mt-4 grid grid-cols-3 gap-x-4 gap-y-5 sm:grid-cols-4 lg:grid-cols-7">
+              {letters.map((c) => best.has(c.id)
+                ? <SignTile key={c.id} src={signVideoSrc(best.get(c.id)!.sign)!} word={wordOf(c)} href={`/concept/${c.slug}`} />
+                : (
+                  <li key={c.id}>
+                    <Link href={recordHref(c)} className="grid aspect-[4/3] place-items-center rounded-[1.25rem] border-2 border-dashed border-accent/40 text-sm font-semibold text-accent underline">Show it</Link>
+                    <p className="mt-1 py-2 text-lg font-semibold leading-tight">{wordOf(c)}</p>
+                  </li>
+                ))}
+            </ul>
+          ) : (
+            <p className="mt-1 text-lg text-black/75">
+              {letters.length === LETTERS.length ? "Nobody has signed the letters yet." : `Nobody has signed ${letters.map(wordOf).join(", ")} yet.`}{" "}
+              <Link href={letters.length === LETTERS.length ? "/contribute/alphabet" : recordHref(letters[0])} className="font-semibold text-accent underline">
+                {letters.length === LETTERS.length ? "Record A to Z" : "Show it"}
+              </Link>
+            </p>
           )}
         </section>
       )}

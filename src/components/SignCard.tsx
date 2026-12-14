@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import AnswerButtons from "@/components/AnswerButtons";
 import SignPlayer from "@/components/SignPlayer";
@@ -7,16 +8,17 @@ import TeachButton from "@/components/TeachButton";
 import { parseRegion } from "@/lib/regions";
 import { ANSWERS, type Answer } from "@/lib/review";
 import { loadTallies, savedSigner, saveSigner, sendAnswer, type Tally } from "@/lib/signer";
-import { signVideoSrc, supabase, type Sign } from "@/lib/supabase";
+import { errorText, signVideoSrc, supabase, type Sign } from "@/lib/supabase";
 
-const STATUS: Record<Sign["status"], { text: string; style: string }> = {
-  verified: { text: "✓ Approved", style: "text-emerald-800" },
-  pending: { text: "Not approved yet", style: "text-black/65" },
-  disputed: { text: "Signers disagree about this one", style: "text-rose-800" },
+export const STATUS_TEXT: Record<Sign["status"], string> = {
+  verified: "✓ Approved",
+  pending: "Not approved yet",
+  disputed: "Signers disagree about this one",
 };
+const STATUS_STYLE: Record<Sign["status"], string> = { verified: "text-emerald-800", pending: "text-black/65", disputed: "text-rose-800" };
 
 export function StatusBadge({ status }: { status: Sign["status"] }) {
-  return <span className={`text-sm font-semibold ${STATUS[status].style}`}>{STATUS[status].text}</span>;
+  return <span className={`text-sm font-semibold ${STATUS_STYLE[status]}`}>{STATUS_TEXT[status]}</span>;
 }
 
 /** A sign's video with its controls. */
@@ -25,11 +27,19 @@ export function SignVideo({ sign }: { sign: Sign }) {
   return src ? <SignPlayer src={src} label={`Video of the sign ${sign.gloss}`} /> : <p className="sign-frame grid aspect-[4/3] place-items-center text-white">No video</p>;
 }
 
-export default function SignCard({ sign, tally }: { sign: Sign; tally?: Tally }) {
+export default function SignCard({ sign, tally, own, given }: {
+  sign: Sign;
+  tally?: Tally;
+  /** This person recorded it, so other signers decide about it. */
+  own: boolean;
+  /** What this person already answered. */
+  given: Answer | null;
+}) {
   const [status, setStatus] = useState(sign.status);
   const [counts, setCounts] = useState<Tally | undefined>();
   const [busy, setBusy] = useState(false);
-  const [answer, setAnswer] = useState<Answer | null>(null);
+  const [answer, setAnswer] = useState<Answer | null>(given);
+  const [unknown, setUnknown] = useState(false); // answered without saying who they are
   const [err, setErr] = useState<string | null>(null);
   const shown = counts ?? tally;
 
@@ -42,6 +52,7 @@ export default function SignCard({ sign, tally }: { sign: Sign; tally?: Tally })
       if (me.type !== null) await saveSigner(me.type, me.region);
       await sendAnswer(sign.id, a, note);
       setAnswer(a);
+      setUnknown(me.type === null);
       const [{ data }, fresh] = await Promise.all([
         supabase.from("signs").select("status").eq("id", sign.id).single(),
         loadTallies([sign.id]),
@@ -49,7 +60,7 @@ export default function SignCard({ sign, tally }: { sign: Sign; tally?: Tally })
       if (data) setStatus(data.status);
       setCounts(fresh[sign.id]);
     } catch (e) {
-      setErr(`That didn't save: ${(e as { message?: string })?.message ?? e}`);
+      setErr(`That didn't save: ${errorText(e)}`);
     } finally {
       setBusy(false);
     }
@@ -70,7 +81,12 @@ export default function SignCard({ sign, tally }: { sign: Sign; tally?: Tally })
       {(from || sign.variant) && <p className="text-black/75">{[from, sign.variant].filter(Boolean).join(" · ")}</p>}
       {sign.notes && <p>{sign.notes}</p>}
       {shown && <p className="text-black/75">{ANSWERS.filter((a) => shown[a.id] > 0).map((a) => `${shown[a.id]} ${a.short}`).join(" · ")}</p>}
-      <AnswerButtons compact answer={answer} busy={busy} onAnswer={reply} />
+      {own
+        ? <p className="border-l-8 border-mark pl-4">This one is yours, so other signers decide if it&rsquo;s right.</p>
+        : <AnswerButtons compact answer={answer} busy={busy} onAnswer={reply} />}
+      {unknown && (
+        <p role="status">Are you Deaf or hard of hearing? <Link href="/review" className="font-semibold text-accent underline">Tell us about you</Link> so your answer counts fully.</p>
+      )}
       {err && <p key={err} role="alert" className="text-rose-700">{err}</p>}
       <details className="text-sm text-black/75">
         <summary className="cursor-pointer py-2 font-semibold">How it&rsquo;s made, and credit</summary>

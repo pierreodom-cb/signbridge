@@ -42,7 +42,7 @@ export default function SinceLastTime() {
         {news.slice(0, 5).map((n) => (
           <li key={n.id}>
             {n.approved
-              ? <>Your sign <b>{n.gloss}</b> is approved. It&rsquo;s in the dictionary for good.</>
+              ? <>Your sign <b>{n.gloss}</b> is approved.</>
               : <>{n.approvals} {n.approvals === 1 ? "person" : "people"} said your sign <b>{n.gloss}</b> is right.</>}
           </li>
         ))}

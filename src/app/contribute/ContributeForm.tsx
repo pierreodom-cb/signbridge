@@ -3,13 +3,12 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { RegionSelect } from "@/components/RegionPicker";
+import AboutYou, { inputStyle as input } from "@/components/AboutYou";
+import { isLetter, recordHref } from "@/lib/alphabet";
 import { buzz } from "@/lib/buzz";
 import type { View } from "@/lib/engine";
-import { parseRegion } from "@/lib/regions";
-import { SIGNER_TYPES } from "@/lib/signer";
-import { ASL, BUCKET, ensureUser, isConfigured, supabase, type Concept } from "@/lib/supabase";
-import { LEARNED_KEY } from "@/lib/useRegion";
+import { publishTake, saveContributor, savedContributor, type Contributor } from "@/lib/publish";
+import { ensureUser, errorText, isConfigured, supabase, type Concept } from "@/lib/supabase";
 import MyTakes from "./MyTakes";
 import Recorder, { LONG_TAKE_MS, type Recording } from "./Recorder";
 
@@ -29,18 +28,14 @@ export default function ContributeForm() {
   const router = useRouter();
   const [concepts, setConcepts] = useState<Concept[]>([]);
   const [conceptText, setConceptText] = useState("");
-  const lang = ASL;
   const [gloss, setGloss] = useState("");
   const [variant, setVariant] = useState("");
   const [handshape, setHandshape] = useState("");
   const [location, setLocation] = useState("");
   const [movement, setMovement] = useState("");
   const [notes, setNotes] = useState("");
-  const [name, setName] = useState("");
-  const [signerType, setSignerType] = useState("");
-  const [region, setRegion] = useState<string | null>(null);
+  const [me, setMe] = useState<Contributor>({ name: "", type: "", region: null, consent: true });
   const [regionAsked, setRegionAsked] = useState(false);
-  const [consentTraining, setConsentTraining] = useState(true);
   const [recording, setRecording] = useState<Recording | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [isError, setIsError] = useState(false);
@@ -63,31 +58,30 @@ export default function ContributeForm() {
   const takeIndex = takesOf(currentGloss);
   const plannedView: View = skipSide[currentGloss] ? "front" : VIEW_PLAN[Math.min(takeIndex, VIEW_PLAN.length - 1)];
 
+  useEffect(() => setMe(savedContributor()), []);
   useEffect(() => {
     if (!isConfigured) return;
     supabase.from("concepts").select("*").order("english").then(({ data }) => {
       setConcepts(data ?? []);
-      const pre = data?.find((c) => c.slug === params.get("concept"));
+      const pre = (data as Concept[] | null)?.find((c) => c.slug === params.get("concept"));
+      if (pre && isLetter(pre)) return router.replace(recordHref(pre));
       if (pre) {
         setConceptText(pre.english);
         setGloss(pre.english.toUpperCase().replace(/\s+/g, "-"));
       }
     });
-    const n = localStorage.getItem("signbridge:name");
-    if (n) setName(n);
-    setSignerType(localStorage.getItem("signbridge:signerType") ?? (localStorage.getItem("signbridge:deaf") === "1" ? "deaf" : ""));
-    setRegion(parseRegion(localStorage.getItem(LEARNED_KEY)));
-    setConsentTraining(localStorage.getItem("signbridge:consentTraining") !== "0");
-  }, [params]);
+  }, [params, router]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!recording) return fail("Record the sign first.");
     if (recording.landmarks.length !== 16) return fail("No hands were detected in that take. Keep both hands in frame and record again.");
     if (!conceptText.trim()) return fail("Pick or type a meaning.");
+    if (!slugify(conceptText)) return fail("Write the meaning in English letters.");
+    if (/^[a-z]$/i.test(conceptText.trim()) || /^letter [a-z]$/i.test(conceptText.trim())) return fail("Letters have their own page. Press “Record the fingerspelled alphabet” at the top.");
     if (looksLikePhrase(conceptText) && warnOnce("phrase", `“${conceptText.trim()}” looks like a phrase. SignBridge learns one sign per take: record each word as its own sign. If this really is a single sign, press Publish again.`)) return;
     if (recording.handsMs > LONG_TAKE_MS && warnOnce("long", `Your hands were signing for ${(recording.handsMs / 1000).toFixed(1)} s, which is long for one sign. Sign the word once and re-record, or press Publish again to keep this take.`)) return;
-    if (!region && !regionAsked) {
+    if (!me.region && !regionAsked) {
       setRegionAsked(true);
       return fail("Where did you learn to sign? Pick your state or province under “About you”, so people from there see your version first. Or press Publish again to leave it blank.");
     }
@@ -102,16 +96,8 @@ export default function ContributeForm() {
     setIsError(false);
     setBusy(true);
     try {
-      const user = await ensureUser();
-      // Signer profile (private): weights this person's votes (Deaf-led verification) and records consent.
-      await supabase.from("profiles").upsert({
-        user_id: user.id,
-        display_name: name || null,
-        region: region || null,
-        signer_type: signerType || null,
-        consent_training: consentTraining,
-        updated_at: new Date().toISOString(),
-      });
+      await ensureUser();
+      await saveContributor(me);
       setStatus("Saving…");
       let concept = concepts.find((c) => c.english.toLowerCase() === conceptText.trim().toLowerCase());
       if (!concept) {
@@ -129,37 +115,12 @@ export default function ContributeForm() {
         setConcepts((cs) => [...cs, concept!]);
       }
       setStatus("Uploading your video…");
-      const ext = recording.mime.includes("mp4") ? "mp4" : "webm";
-      const path = `${user.id}/${crypto.randomUUID()}.${ext}`;
-      const up = await supabase.storage.from(BUCKET).upload(path, recording.blob, { contentType: recording.mime });
-      if (up.error) throw up.error;
-      setStatus("Saving sign…");
       const g = signKey(gloss || concept.english);
-      const { data: inserted, error } = await supabase.from("signs").insert({
-        concept_id: concept.id,
-        language_code: lang,
-        gloss: signKey(gloss || concept.english).replace(/ /g, "-"),
-        variant: variant || null,
-        handshape: handshape || null,
-        location: location || null,
-        movement: movement || null,
-        notes: notes || null,
-        video_path: path,
-        contributor_name: name || null,
-        is_deaf_contributor: signerType === "deaf" || signerType === "hard_of_hearing",
-        landmarks: recording.landmarks,
-        raw_landmarks: recording.raw.length ? recording.raw : null,
-        feature_version: 2,
-        region: region || null,
-        consent_training: consentTraining,
-        view,
-        paired_sign_id: view === "side" ? (frontTake[g] ?? null) : null,
-      }).select("id").single();
-      if (error) throw error;
-      if (view === "front" && !frontTake[g] && inserted) setFrontTake((m) => ({ ...m, [g]: inserted.id }));
-      localStorage.setItem("signbridge:name", name);
-      localStorage.setItem("signbridge:signerType", signerType);
-      localStorage.setItem("signbridge:consentTraining", consentTraining ? "1" : "0");
+      const id = await publishTake({
+        conceptId: concept.id, gloss: g.replace(/ /g, "-"), recording, view, pairedId: frontTake[g], by: me,
+        details: { variant, handshape, location, movement, notes },
+      });
+      if (view === "front" && !frontTake[g]) setFrontTake((m) => ({ ...m, [g]: id }));
       buzz("done");
       setSaved((s) => [g, ...s]);
       setRecording(null);
@@ -181,13 +142,11 @@ export default function ContributeForm() {
         router.replace("/contribute");
       }
     } catch (err) {
-      fail(err instanceof Error ? err.message : JSON.stringify(err));
+      fail(`That didn’t save: ${errorText(err)}`);
     } finally {
       setBusy(false);
     }
   }
-
-  const input = "mt-1 min-h-11 w-full rounded-lg border-2 border-accent/30 bg-surface px-3 py-2 font-normal";
 
   return (
     <form onSubmit={submit} className="grid lg:grid-cols-2 gap-6">
@@ -208,7 +167,7 @@ export default function ContributeForm() {
             </button>
           )}
         </div>
-        <Recorder onRecorded={(r) => { setRecording(r); setWarned([]); }} view={plannedView} />
+        <Recorder takeKey={String(saved.length)} onRecorded={(r) => { setRecording(r); setWarned([]); }} view={plannedView} />
         {saved.length > 0 && (
           <div key={saved.length} className="chip-in rounded-xl bg-emerald-50 border border-emerald-200 p-4 text-sm">
             <p className="font-medium text-emerald-900">Saved this session:</p>
@@ -225,36 +184,10 @@ export default function ContributeForm() {
           What does it mean in English?
           <input list="concepts" value={conceptText} onChange={(e) => { setConceptText(e.target.value); setGloss(signKey(e.target.value).replace(/ /g, "-")); setWarned([]); }} className={input} placeholder="hello, thank you, doctor…" maxLength={60} />
           <datalist id="concepts">
-            {concepts.map((c) => <option key={c.id} value={c.english}>{c.aliases.slice(0, 4).join(", ")}</option>)}
+            {concepts.filter((c) => !isLetter(c)).map((c) => <option key={c.id} value={c.english}>{c.aliases.slice(0, 4).join(", ")}</option>)}
           </datalist>
         </label>
-        <fieldset className="grid grid-cols-2 gap-3 items-end border-t border-black/15 pt-3">
-          <legend className="pr-3 font-bold">About you</legend>
-          <label className="text-sm font-medium">
-            Your name <span className="text-black/65 font-normal">(credit)</span>
-            <input value={name} onChange={(e) => setName(e.target.value)} className={input} maxLength={60} />
-          </label>
-          <label className="text-sm font-medium">
-            I am
-            <select value={signerType} onChange={(e) => setSignerType(e.target.value)} className={input}>
-              <option value="">Prefer not to say</option>
-              {SIGNER_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-            </select>
-          </label>
-          <label className="text-sm font-medium">
-            Where you learned to sign
-            <RegionSelect value={region} onChange={(r) => { setRegion(r); localStorage.setItem(LEARNED_KEY, r ?? ""); }} empty="Choose a state or province" elsewhere className={input} />
-          </label>
-          <label className="text-sm flex items-start gap-2 pb-2">
-            <input type="checkbox" checked={consentTraining} onChange={(e) => setConsentTraining(e.target.checked)} className="w-4 h-4 mt-0.5" />
-            <span>Use my takes to teach SignBridge&rsquo;s camera <span className="block text-xs text-black/65">You can withdraw them any time.</span></span>
-          </label>
-          <p className="col-span-2 text-xs text-black/65">
-            Shown with your signs: your name, where you learned to sign, and whether you&rsquo;re Deaf or hard of hearing. Any other
-            answer to &ldquo;I am&rdquo; stays private.
-          </p>
-          <p className="col-span-2 text-xs text-black/65">Deaf and hard-of-hearing signers&rsquo; approvals count double, and every approved sign needs at least one.</p>
-        </fieldset>
+        <AboutYou value={me} onChange={setMe} />
         <details>
           <summary className="cursor-pointer py-2 font-semibold">Add more about this sign (optional)</summary>
           <div className="flex flex-col gap-4 pt-2">

@@ -50,6 +50,7 @@ export type Sign = {
   landmarks?: unknown;
   source_url: string | null;
   license: string;
+  contributor_id?: string | null;
   contributor_name: string | null;
   is_deaf_contributor: boolean;
   score: number;
@@ -60,6 +61,14 @@ export type Sign = {
   region?: string | null;
   created_at: string;
 };
+
+/** Everything the pages show about a sign. Leaves out the hand tracking data (about 30 KB a sign), which only the
+ *  camera needs. */
+export const SIGN_COLUMNS =
+  "id, concept_id, language_code, gloss, variant, handshape, location, movement, notes, video_path, video_url, attribution, source_url, license, contributor_id, contributor_name, is_deaf_contributor, score, status, view, region, created_at";
+
+/** A readable message from anything thrown: Supabase errors are plain objects, not Errors. */
+export const errorText = (e: unknown) => (e as { message?: string })?.message || String(e);
 
 export function videoUrl(path: string | null) {
   if (!path) return null;

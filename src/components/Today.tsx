@@ -6,13 +6,14 @@ import SaveButton from "@/components/SaveButton";
 import { StatusBadge } from "@/components/SignCard";
 import SignPlayer from "@/components/SignPlayer";
 import SignTile, { PlayHint } from "@/components/SignTile";
+import { isLetter, recordHref, wordOf } from "@/lib/alphabet";
 import { parseRegion } from "@/lib/regions";
 import { dayKey } from "@/lib/review";
-import { ASL, signVideoSrc, supabase, type Concept, type Sign } from "@/lib/supabase";
+import { ASL, SIGN_COLUMNS, signVideoSrc, supabase, type Concept, type Sign } from "@/lib/supabase";
 import { pickForDay } from "@/lib/today";
 
-type Row = Sign & { concepts: Pick<Concept, "slug" | "english"> | null };
-type Word = Pick<Concept, "id" | "slug" | "english">;
+type Row = Sign & { concepts: Pick<Concept, "slug" | "english" | "category"> | null };
+type Word = Pick<Concept, "id" | "slug" | "english" | "category">;
 const SHOWN_KEY = "signbridge:todayShown";
 
 /** Opens on a person signing, not on a paragraph of English. The English stays hidden until it's asked for, so a
@@ -30,16 +31,16 @@ export default function Today() {
     setDay(today);
     setShown(localStorage.getItem(SHOWN_KEY) === today);
     Promise.all([
-      supabase.from("signs").select("*, concepts(slug, english)").eq("language_code", ASL).neq("status", "disputed").order("created_at", { ascending: false }).limit(500),
-      supabase.from("concepts").select("id, slug, english").order("id").limit(1000),
+      supabase.from("signs").select(`${SIGN_COLUMNS}, concepts(slug, english, category)`).eq("language_code", ASL).neq("status", "disputed").order("created_at", { ascending: false }).limit(500),
+      supabase.from("concepts").select("id, slug, english, category").order("id").limit(1000),
     ]).then(([s, c]) => {
       if (!live) return;
       if (s.error || c.error) return setFailed(true);
       setFailed(false);
-      const usable = (s.data as Row[]).filter((r) => r.concepts && r.view !== "side" && signVideoSrc(r));
+      const usable = (s.data as unknown as Row[]).filter((r) => r.concepts && r.view !== "side" && signVideoSrc(r));
       const have = new Set(usable.map((r) => r.concept_id));
       setRows(usable);
-      setMissing((c.data as Word[]).filter((w) => !have.has(w.id)));
+      setMissing((c.data as Word[]).filter((w) => !isLetter(w) && !have.has(w.id)));
     });
     return () => {
       live = false;
@@ -50,24 +51,26 @@ export default function Today() {
   if (!rows) return <div className="sign-frame aspect-[4/3] max-w-2xl" role="status" aria-label="Loading today's sign" />;
 
   // Approved signs first: what everyone sees today should be one the community stands behind.
-  const approved = rows.filter((r) => r.status === "verified");
-  const sign = pickForDay(approved.length ? approved : rows, day);
+  // Letters are for looking up, not a sign of the day.
+  const words = rows.filter((r) => !isLetter(r.concepts!));
+  const approved = words.filter((r) => r.status === "verified");
+  const sign = pickForDay(approved.length ? approved : words, day);
   const need = pickForDay(missing, day);
   const newest = rows.filter((r, i) => r.concept_id !== sign?.concept_id && rows.findIndex((x) => x.concept_id === r.concept_id) === i).slice(0, 4);
 
   if (!sign)
     return need ? (
       <section className="sign-frame p-6 text-white sm:p-10" aria-labelledby="need">
-        <p className="text-lg">Nobody has signed here yet. Today&rsquo;s word is</p>
+        <p className="text-lg">{rows.length ? "Today\u2019s word is" : "Nobody has signed here yet. Today\u2019s word is"}</p>
         <h1 id="need" className="mt-2 text-5xl font-bold sm:text-7xl">{need.english}</h1>
         <p className="mt-5 max-w-lg text-lg">
           If you sign, show how you sign it. It takes about a minute, your name goes on it if you want, and you can delete it any time.
         </p>
-        <Link href={`/contribute?concept=${need.slug}`} className="mt-6 inline-flex min-h-12 items-center rounded-lg bg-mark px-5 text-lg font-bold text-foreground">Sign it</Link>
+        <Link href={recordHref(need)} className="mt-6 inline-flex min-h-12 items-center rounded-lg bg-mark px-5 text-lg font-bold text-foreground">Sign it</Link>
       </section>
     ) : null;
 
-  const word = sign.concepts!.english;
+  const word = wordOf(sign.concepts!);
   const same = rows.filter((r) => r.concept_id === sign.concept_id).length;
   return (
     <div className="flex flex-col gap-14">
@@ -90,7 +93,7 @@ export default function Today() {
                 </Link>
               </div>
               <p className="text-black/75">
-                Sign it another way? <Link href={`/contribute?concept=${sign.concepts!.slug}`} className="font-semibold text-accent underline">Show yours</Link>
+                Sign it another way? <Link href={recordHref(sign.concepts!)} className="font-semibold text-accent underline">Show yours</Link>
               </p>
             </>
           ) : (
@@ -113,7 +116,7 @@ export default function Today() {
           <h2 id="newest" className="text-2xl font-bold">Just recorded</h2>
           <PlayHint />
           <ul className="mt-4 grid grid-cols-2 gap-x-5 gap-y-6 lg:grid-cols-4">
-            {newest.map((s) => <SignTile key={s.id} src={signVideoSrc(s)!} word={s.concepts!.english} href={`/concept/${s.concepts!.slug}`} detail={parseRegion(s.region)} />)}
+            {newest.map((s) => <SignTile key={s.id} src={signVideoSrc(s)!} word={wordOf(s.concepts!)} href={`/concept/${s.concepts!.slug}`} detail={parseRegion(s.region)} />)}
           </ul>
         </section>
       )}
@@ -121,7 +124,7 @@ export default function Today() {
       {need && (
         <p className="border-l-8 border-mark pl-5 text-lg">
           No one has shown <b>{need.english}</b> yet.{" "}
-          <Link href={`/contribute?concept=${need.slug}`} className="font-semibold text-accent underline">Show how you sign it</Link>
+          <Link href={recordHref(need)} className="font-semibold text-accent underline">Show how you sign it</Link>
         </p>
       )}
     </div>

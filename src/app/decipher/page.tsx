@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { ASL, ensureUser, supabase, type Concept } from "@/lib/supabase";
+import { useEffect, useRef, useState } from "react";
+import { isLetter, recordHref } from "@/lib/alphabet";
+import { savedSigner } from "@/lib/signer";
+import { ASL, ensureUser, errorText, supabase, type Concept } from "@/lib/supabase";
 import { useLanguages } from "@/lib/useLanguages";
 
 type Video = {
@@ -12,7 +14,7 @@ type Video = {
 type Translation = {
   id: string; video_id: string; target_lang: "en" | "fr" | "es"; start_seconds: number; end_seconds: number | null;
   text: string; translator_id: string | null; translator_name: string | null; is_deaf_translator: boolean;
-  confirmations: number; concept_id: number | null; concepts: Pick<Concept, "slug" | "english"> | null;
+  confirmations: number; concept_id: number | null; concepts: Pick<Concept, "slug" | "english" | "category"> | null;
 };
 
 const CONFIRMED = 2;
@@ -45,22 +47,28 @@ export default function DecipherPage() {
       setVideos(data ?? []);
       if (data?.length) setActive(data[0]);
     });
-    supabase.from("concepts").select("*").order("english").then(({ data }) => setConcepts(data ?? []));
+    supabase.from("concepts").select("*").order("english").then(({ data }) => setConcepts(((data ?? []) as Concept[]).filter((c) => !isLetter(c))));
     supabase.auth.getSession().then(({ data }) => setMe(data.session?.user.id ?? null));
     setName(localStorage.getItem("signbridge:name") ?? "");
-    setDeaf(localStorage.getItem("signbridge:deaf") === "1");
+    setDeaf(["deaf", "hard_of_hearing"].includes(savedSigner().type ?? ""));
   }, []);
 
+  const showing = useRef<string | null>(null);
   const loadTranslations = (videoId: string) =>
     supabase
       .from("video_translations")
-      .select("*, concepts(slug, english)")
+      .select("*, concepts(slug, english, category)")
       .eq("video_id", videoId)
       .order("start_seconds")
-      .then(({ data }) => setTranslations((data ?? []) as Translation[]));
+      .then(({ data }) => {
+        // A slow answer for a video they've since left must not show under this one.
+        if (showing.current === videoId) setTranslations((data ?? []) as Translation[]);
+      });
 
   useEffect(() => {
     if (!active) return;
+    showing.current = active.id;
+    setTranslations([]);
     loadTranslations(active.id);
     setSeek(0);
     const ch = supabase
@@ -95,7 +103,7 @@ export default function DecipherPage() {
       setEnd("");
       loadTranslations(active.id);
     } catch (e2) {
-      setErr(e2 instanceof Error ? e2.message : String(e2));
+      setErr(errorText(e2));
     } finally {
       setBusy(false);
     }
@@ -107,10 +115,10 @@ export default function DecipherPage() {
       const user = await ensureUser();
       setMe(user.id);
       const { error } = await supabase.from("translation_confirmations").insert({ translation_id: t.id });
-      if (error) throw new Error(error.code === "23505" ? "You already confirmed this one." : "You can't confirm your own translation.");
+      if (error) throw new Error(error.code === "23505" ? "You already confirmed this one." : error.code === "42501" ? "You can't confirm your own translation." : error.message);
       loadTranslations(t.video_id);
     } catch (e2) {
-      setErr(e2 instanceof Error ? e2.message : String(e2));
+      setErr(errorText(e2));
     }
   }
 
@@ -177,7 +185,7 @@ export default function DecipherPage() {
               </label>
               <div className="grid grid-cols-2 gap-3 items-end">
                 <label className="text-sm font-medium">Your name<input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} className={input} /></label>
-                <label className="text-sm flex items-center gap-2 pb-2"><input type="checkbox" checked={deaf} onChange={(e) => setDeaf(e.target.checked)} className="w-4 h-4" /> I am Deaf / fluent</label>
+                <label className="text-sm flex items-center gap-2 pb-2"><input type="checkbox" checked={deaf} onChange={(e) => setDeaf(e.target.checked)} className="w-4 h-4" /> I am Deaf or hard of hearing</label>
               </div>
               <button disabled={busy} className="rounded-xl bg-accent text-white py-3 font-medium disabled:opacity-50">{busy ? <><span className="spinner mr-2" aria-hidden />Saving…</> : "Add translation"}</button>
               {err && <p key={err} role="alert" className="shake text-sm text-rose-700 font-medium">{err}</p>}
@@ -200,7 +208,7 @@ export default function DecipherPage() {
                       <button type="button" onClick={() => setSeek(t.start_seconds)} className="font-mono text-accent underline">
                         {fmt(t.start_seconds)}{t.end_seconds ? `–${fmt(t.end_seconds)}` : ""}
                       </button>
-                      {t.is_deaf_translator && <span className="px-1.5 rounded-full bg-violet-100 text-violet-800">Deaf</span>}
+                      {t.is_deaf_translator && <span className="px-1.5 rounded-full bg-accent/10 text-accent">Deaf or hard of hearing</span>}
                       <span className={`ml-auto px-2 py-0.5 rounded-full ${confirmed ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-700"}`}>
                         {confirmed ? "confirmed" : `${t.confirmations}/${CONFIRMED} confirmations`}
                       </span>
@@ -213,10 +221,10 @@ export default function DecipherPage() {
                       )}
                       {confirmed && t.concepts && active.language_code && (
                         <Link
-                          href={`/contribute?concept=${t.concepts.slug}&lang=${active.language_code}`}
+                          href={recordHref(t.concepts)}
                           className="btn ml-auto rounded-lg bg-black text-white px-3 py-1.5"
                         >
-                          🧠 Teach the camera “{t.concepts.english}”
+                          Teach the camera “{t.concepts.english}”
                         </Link>
                       )}
                     </div>

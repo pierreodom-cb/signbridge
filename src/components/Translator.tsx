@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { ASL, signVideoSrc, supabase, type Concept, type Sign } from "@/lib/supabase";
+import { ASL, SIGN_COLUMNS, signVideoSrc, supabase, type Concept, type Sign } from "@/lib/supabase";
 import SignPlayer from "./SignPlayer";
 import { toAslGloss } from "@/lib/asl";
 import { bestPerRegion, parseRegion } from "@/lib/regions";
@@ -94,10 +94,15 @@ export default function Translator() {
       if (!hit) matched.push({ text: words[i++] });
     }
     const ids = [...new Set(matched.flatMap((m) => (m.concept ? [m.concept.id] : [])))];
-    const { data: signs } = ids.length
-      ? await supabase.from("signs").select("*").in("concept_id", ids).eq("language_code", target)
-      : { data: [] as Sign[] };
-    setMatches(matched.map((m) => ({ ...m, signs: ((signs ?? []) as Sign[]).filter((s) => s.concept_id === m.concept?.id) })));
+    const { data: signs, error: signsError } = ids.length
+      ? await supabase.from("signs").select(SIGN_COLUMNS).in("concept_id", ids).eq("language_code", target)
+      : { data: [], error: null };
+    if (signsError) {
+      setFailed(true);
+      setLoading(false);
+      return;
+    }
+    setMatches(matched.map((m) => ({ ...m, signs: ((signs ?? []) as unknown as Sign[]).filter((s) => s.concept_id === m.concept?.id) })));
     setPicks({});
     setPlaying(0);
     setLoading(false);

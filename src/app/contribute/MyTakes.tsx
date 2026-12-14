@@ -3,9 +3,10 @@
 import { useEffect, useState } from "react";
 import { ANSWERS } from "@/lib/review";
 import { loadTallies, type Tally } from "@/lib/signer";
-import { BUCKET, supabase } from "@/lib/supabase";
+import { STATUS_TEXT } from "@/components/SignCard";
+import { BUCKET, supabase, type Sign } from "@/lib/supabase";
 
-type Take = { id: string; gloss: string; view: string | null; status: string; consent_training: boolean; video_path: string | null; created_at: string };
+type Take = { id: string; gloss: string; view: string | null; status: Sign["status"]; consent_training: boolean; video_path: string | null; created_at: string };
 type Note = { sign_id: string; note: string };
 
 /** The signer's own takes on this device: withdraw them from training, or delete them. */
@@ -26,12 +27,13 @@ export default function MyTakes({ refresh }: { refresh: number }) {
       if (!live) return;
       setUid(id);
       if (!id) return setTakes([]);
-      const { data: rows } = await supabase
+      const { data: rows, error } = await supabase
         .from("signs")
         .select("id, gloss, view, status, consent_training, video_path, created_at")
         .eq("contributor_id", id)
         .order("created_at", { ascending: false });
       if (!live) return;
+      if (error) return setMsg(`Your takes didn\u2019t load: ${error.message}`);
       setTakes((rows ?? []) as Take[]);
       if (!rows?.length) return;
       // What reviewers said: totals, and notes that only this signer can read.
@@ -45,7 +47,7 @@ export default function MyTakes({ refresh }: { refresh: number }) {
     };
   }, [refresh]);
 
-  if (!uid || !takes?.length) return null;
+  if (!uid || !takes?.length) return msg ? <p role="status" className="text-sm text-black/65">{msg}</p> : null;
   const training = takes.some((t) => t.consent_training);
 
   async function setTraining(on: boolean) {
@@ -89,7 +91,7 @@ export default function MyTakes({ refresh }: { refresh: number }) {
           <li key={t.id} className="flex flex-wrap items-center gap-x-2 py-1.5">
             <span className="uppercase font-semibold">{t.gloss}</span>
             <span className="text-xs text-black/65">
-              {t.view === "side" ? "side" : "front"} · {t.status}
+              {t.view === "side" ? "side" : "front"} · {STATUS_TEXT[t.status]}
             </span>
             <button type="button" onClick={() => remove(t)} disabled={busy === t.id} className="ml-auto text-xs text-rose-700 underline disabled:opacity-50">
               Delete

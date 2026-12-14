@@ -92,6 +92,10 @@ const CONTRACTIONS: Record<string, string[]> = {
   "can't": ["can't"],
   "cannot": ["can't"],
 };
+// The same, typed without the apostrophe. Only where that isn't another word (not "well", "were", "wont", "its").
+for (const c of ["i'm", "you're", "they're", "that's", "what's", "where's", "who's", "how's", "don't", "doesn't", "didn't", "isn't",
+  "aren't", "wasn't", "weren't", "wouldn't", "shouldn't", "couldn't", "haven't", "hasn't", "can't"])
+  CONTRACTIONS[c.replace("'", "")] = CONTRACTIONS[c];
 
 /** Negation words. NOT is moved after the verb; the others stay in place. */
 const NEG_MOVABLE = new Set(["not"]);
