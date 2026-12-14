@@ -3,17 +3,15 @@
 import Link from "next/link";
 
 import { useEffect, useMemo, useState } from "react";
+import SaveButton from "@/components/SaveButton";
 import RegionPicker from "@/components/RegionPicker";
 import SignCard from "@/components/SignCard";
 import { ASL, isConfigured, supabase, type Concept, type Sign } from "@/lib/supabase";
 import { parseRegion, signRank } from "@/lib/regions";
 import { loadTallies, type Tally } from "@/lib/signer";
-import { useLanguages } from "@/lib/useLanguages";
 import { useRegion } from "@/lib/useRegion";
 
 export default function ConceptView({ slug }: { slug: string }) {
-
-  const { byCode } = useLanguages();
   const [concept, setConcept] = useState<Concept | null>(null);
   const [signs, setSigns] = useState<Sign[]>([]);
   const [tallies, setTallies] = useState<Record<string, Tally>>({});
@@ -36,38 +34,40 @@ export default function ConceptView({ slug }: { slug: string }) {
     })();
   }, [slug]);
 
-  if (loaded && !concept) return <p>Unknown concept. <Link className="underline" href="/coverage">Browse all</Link></p>;
-  if (!concept) return <p className="text-black/50">Loading…</p>;
+  if (loaded && !concept) return <p>That word isn&rsquo;t in the dictionary. <Link className="underline" href="/coverage">See all words</Link></p>;
+  if (!concept) return <p className="text-black/65">Loading…</p>;
 
 
   return (
     <div className="flex flex-col gap-8">
-      <header>
-        <p className="text-sm text-accent font-medium capitalize">{concept.category}</p>
-        <h1 className="text-4xl font-semibold tracking-tight">“{concept.english}”</h1>
-        <p className="text-sm text-black/60 mt-2">
-          {signs.length} ASL {signs.length === 1 ? "recording" : "recordings"}{places > 0 && ` from ${places} ${places === 1 ? "region" : "regions"}`}.
-        </p>
-        {signs.length > 0 && <div className="mt-3"><RegionPicker region={region} guessed={guessed} choose={choose} label="Show first from" /></div>}
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-5xl font-bold">{concept.english}</h1>
+          {signs.length > 0 && (
+            <p className="mt-2 text-lg text-black/75">
+              {signs.length} {signs.length === 1 ? "video" : "videos"}{places > 1 && ` from ${places} regions`}. Different isn&rsquo;t wrong.
+            </p>
+          )}
+        </div>
+        <SaveButton slug={concept.slug} />
       </header>
+      {places > 1 && <RegionPicker region={region} guessed={guessed} choose={choose} label="Show first from" />}
 
       {signs.length > 0 ? (
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid gap-x-10 gap-y-12 md:grid-cols-2">
           {sorted.map((s) => (
-            <SignCard key={s.id} sign={s} language={byCode[s.language_code]} tally={tallies[s.id]} />
+            <SignCard key={s.id} sign={s} tally={tallies[s.id]} />
           ))}
         </div>
       ) : (
-        <p className="rounded-2xl border border-dashed border-black/20 p-8 text-center text-black/60">
-          Nobody has recorded “{concept.english}” in ASL yet.
-        </p>
+        <p className="sign-frame p-8 text-lg text-white">Nobody has shown this sign yet.</p>
       )}
 
       <Link
         href={`/contribute?concept=${concept.slug}`}
-        className="btn self-start rounded-full bg-accent text-white px-5 py-2.5"
+        className="flex min-h-12 items-center self-start rounded-lg bg-mark px-5 text-lg font-bold"
       >
-        {signs.length ? "Record another ASL variant" : `Record “${concept.english}” in ASL`}
+        {signs.length ? "Sign it another way? Show yours" : "Show how you sign it"}
       </Link>
     </div>
   );

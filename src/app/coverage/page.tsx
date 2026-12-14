@@ -1,96 +1,113 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { ASL, isConfigured, supabase, type Concept } from "@/lib/supabase";
-import { useLanguages } from "@/lib/useLanguages";
+import { useEffect, useMemo, useState } from "react";
+import SignTile, { PlayHint } from "@/components/SignTile";
+import { nearness, parseRegion, signRank } from "@/lib/regions";
+import { useSaved } from "@/lib/saved";
+import { ASL, signVideoSrc, supabase, type Concept, type Sign } from "@/lib/supabase";
+import { useRegion } from "@/lib/useRegion";
 
-type Cell = { concept_id: number; language_code: string; status: string };
+const PAGE = 24;
 
-export default function CoveragePage() {
-  const { languages: all } = useLanguages();
-  const languages = all.filter((l) => l.code === ASL);
-  const [concepts, setConcepts] = useState<Concept[]>([]);
-  const [cells, setCells] = useState<Cell[]>([]);
+export default function DictionaryPage() {
+  const [concepts, setConcepts] = useState<Concept[] | null>(null);
+  const [signs, setSigns] = useState<Sign[]>([]);
+  const [failed, setFailed] = useState(false);
   const [filter, setFilter] = useState("");
+  const [onlySaved, setOnlySaved] = useState(false);
+  const [limit, setLimit] = useState(PAGE);
+  const { saved } = useSaved();
+  const { region } = useRegion();
 
   useEffect(() => {
-    if (!isConfigured) return;
-    supabase.from("concepts").select("*").order("category").order("english").then(({ data }) => setConcepts(data ?? []));
-    supabase.from("signs").select("concept_id, language_code, status").eq("language_code", ASL).then(({ data }) => setCells(data ?? []));
+    let live = true;
+    Promise.all([
+      supabase.from("concepts").select("*").order("english"),
+      supabase.from("signs").select("*").eq("language_code", ASL),
+    ]).then(([c, s]) => {
+      if (!live) return;
+      if (c.error || s.error) return setFailed(true);
+      setFailed(false);
+      setConcepts(c.data);
+      setSigns(s.data);
+    });
+    return () => {
+      live = false;
+    };
   }, []);
 
-  const map = new Map<string, string>();
-  for (const c of cells) {
-    const k = `${c.concept_id}:${c.language_code}`;
-    if (map.get(k) !== "verified") map.set(k, c.status);
-  }
-  const shown = concepts.filter(
-    (c) => !filter || c.english.includes(filter.toLowerCase()) || c.aliases.some((a) => a.includes(filter.toLowerCase())),
+  // One still per word: the best front view for this person's region.
+  const best = useMemo(() => {
+    const map = new Map<number, { sign: Sign; ways: number }>();
+    for (const s of signs) {
+      if (s.view === "side" || !signVideoSrc(s)) continue;
+      const had = map.get(s.concept_id);
+      map.set(s.concept_id, { sign: !had || signRank(s, region) > signRank(had.sign, region) ? s : had.sign, ways: (had?.ways ?? 0) + 1 });
+    }
+    return map;
+  }, [signs, region]);
+
+  const q = filter.trim().toLowerCase();
+  const shown = (concepts ?? []).filter(
+    (c) => (!onlySaved || saved.includes(c.slug)) && (!q || c.english.toLowerCase().includes(q) || c.aliases.some((a) => a.includes(q))),
   );
-  const total = concepts.length * languages.length;
-  const pct = total ? Math.round((map.size / total) * 1000) / 10 : 0;
+  const signed = shown.filter((c) => best.has(c.id));
+  const wanted = shown.filter((c) => !best.has(c.id));
+
+  const detail = (c: Concept) => {
+    const { sign, ways } = best.get(c.id)!;
+    const place = parseRegion(sign.region);
+    return [ways > 1 && `${ways} ways to sign it`, place && (nearness(sign.region, region) === 2 ? `${place}, your region` : place)].filter(Boolean).join(" · ") || null;
+  };
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-8">
       <header>
-        <h1 className="text-3xl font-semibold tracking-tight">ASL dictionary</h1>
-        <p className="text-black/60 mt-1">
-          Every English word we track, and whether it has a recorded ASL sign. {pct}% filled. Click an empty square to
-          record that sign.
+        <h1 className="text-4xl font-bold">Dictionary</h1>
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <input value={filter} onChange={(e) => { setFilter(e.target.value); setLimit(PAGE); }} placeholder="Find a word" aria-label="Find a word" className="min-h-12 min-w-0 max-w-md flex-1 basis-56 rounded-lg border-2 border-accent/40 bg-surface px-4 text-lg" />
+          <button type="button" aria-pressed={onlySaved} onClick={() => setOnlySaved(!onlySaved)} className={`min-h-12 rounded-lg border-2 px-4 font-semibold ${onlySaved ? "border-accent bg-accent text-white" : "border-accent/30 bg-surface"}`}>
+            Saved ({saved.length})
+          </button>
+        </div>
+        <p className="mt-3 text-black/75">
+          Know the sign but not the English word? <Link href="/camera" className="font-semibold text-accent underline">Sign it to the camera</Link>
         </p>
       </header>
-      <input
-        placeholder="Filter: hello, doctor, help…"
-        value={filter}
-        onChange={(e) => setFilter(e.target.value)}
-        className="rounded-xl border border-black/15 px-3 py-2 max-w-sm bg-white"
-        aria-label="Filter concepts"
-      />
-      <div className="overflow-auto rounded-2xl border border-black/10 bg-white">
-        <table className="text-sm border-collapse">
-          <thead className="sticky top-0 bg-white">
-            <tr>
-              <th className="text-left p-2 min-w-40">Concept</th>
-              {languages.map((l) => (
-                <th key={l.code} className="p-2 font-medium text-xs" title={l.name}>
-                  <div>{l.flag}</div>
-                  {l.abbr}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((c) => (
-              <tr key={c.id} className="border-t border-black/5">
-                <td className="p-2">
-                  <Link href={`/concept/${c.slug}`} className="hover:underline">{c.english}</Link>
-                  <span className="text-[10px] text-black/40 ml-1">{c.category}</span>
-                </td>
-                {languages.map((l) => {
-                  const st = map.get(`${c.id}:${l.code}`);
-                  const color = st === "verified" ? "bg-emerald-500" : st === "disputed" ? "bg-rose-400" : st ? "bg-sky-300" : "bg-slate-100 hover:bg-amber-200";
-                  return (
-                    <td key={l.code} className="p-1 text-center">
-                      <Link
-                        href={st ? `/concept/${c.slug}` : `/contribute?concept=${c.slug}&lang=${l.code}`}
-                        className={`block w-7 h-7 mx-auto rounded-md ${color}`}
-                        aria-label={`${c.english} in ${l.abbr}: ${st ?? "missing"}`}
-                      />
-                    </td>
-                  );
-                })}
-              </tr>
+
+      {failed && <p role="alert" className="text-rose-700">The dictionary didn&rsquo;t load. Check your connection and reload the page.</p>}
+      {!concepts && !failed && <p role="status" className="text-black/65">Loading…</p>}
+      {concepts && onlySaved && !saved.length && <p className="text-lg">Nothing saved yet. Press Save on a sign you want to find again.</p>}
+      {concepts && q && !shown.length && (
+        <p className="text-lg">
+          &ldquo;{filter.trim()}&rdquo; isn&rsquo;t here{onlySaved && " in your saved signs"}. <Link href="/contribute" className="font-semibold text-accent underline">Add it by signing it</Link>
+        </p>
+      )}
+
+      {signed.length > 0 && (
+        <section aria-label="Words with signs">
+          <PlayHint />
+          <ul className="mt-4 grid grid-cols-2 gap-x-5 gap-y-7 lg:grid-cols-4">
+            {signed.slice(0, limit).map((c) => <SignTile key={c.id} src={signVideoSrc(best.get(c.id)!.sign)!} word={c.english} href={`/concept/${c.slug}`} detail={detail(c)} />)}
+          </ul>
+          {signed.length > limit && (
+            <button type="button" onClick={() => setLimit(limit + PAGE)} className="mt-6 min-h-12 rounded-lg border-2 border-accent/30 bg-surface px-5 font-semibold">Show more signs</button>
+          )}
+        </section>
+      )}
+
+      {wanted.length > 0 && (
+        <section aria-labelledby="wanted">
+          <h2 id="wanted" className="text-2xl font-bold">No sign yet</h2>
+          <p className="mt-1 text-black/75">Choose a word to show how you sign it.</p>
+          <ul className="mt-3 columns-2 gap-5 sm:columns-3 lg:columns-4">
+            {wanted.map((c) => (
+              <li key={c.id}><Link href={`/contribute?concept=${c.slug}`} className="block min-h-11 py-2.5 text-lg hover:underline">{c.english}</Link></li>
             ))}
-          </tbody>
-        </table>
-      </div>
-      <p className="text-xs text-black/50 flex gap-4">
-        <span><span className="inline-block w-3 h-3 rounded bg-emerald-500 align-middle" /> verified</span>
-        <span><span className="inline-block w-3 h-3 rounded bg-sky-300 align-middle" /> pending</span>
-        <span><span className="inline-block w-3 h-3 rounded bg-rose-400 align-middle" /> disputed</span>
-        <span><span className="inline-block w-3 h-3 rounded bg-slate-100 border align-middle" /> missing</span>
-      </p>
+          </ul>
+        </section>
+      )}
     </div>
   );
 }

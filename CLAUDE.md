@@ -19,6 +19,8 @@
 `supabase/schema-*.sql` so the files describe the live database. Test row-level security with real inserts as a
 signed-in role inside a transaction that rolls back. Archive rather than delete data unless told otherwise.
 
+**Design:** follow `docs/design.md` for anything people see. Nothing covers a signer.
+
 **Recognition and data rules**
 - One sign per take, signed once and only once: no phrases, no repeats (repetition changes meaning in ASL).
 - The camera learns only from takes with `consent_training = true`; Deaf and hard-of-hearing approvals count double.

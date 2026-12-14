@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { buildModel, SPLIT, type Template } from "@/lib/engine";
+import { buildModel, type Template } from "@/lib/engine";
 import { parseRegion } from "@/lib/regions";
 import { isConfigured, supabase } from "@/lib/supabase";
 import { loadAslTemplates, type Item } from "@/lib/templates";
@@ -37,28 +37,21 @@ export default function LearnedPage() {
   return (
     <div className="flex flex-col gap-8 max-w-4xl mx-auto">
       <header className="enter">
-        <h1 className="text-3xl font-semibold tracking-tight">How the camera learns</h1>
-        <p className="text-black/60 mt-2 max-w-2xl">
+        <h1 className="text-4xl font-bold">How the camera learns</h1>
+        <p className="text-black/65 mt-2 max-w-2xl">
           People sign the same word differently: taller or shorter, closer to the camera, a little higher or faster,
           left- or right-handed, or a different regional form altogether. SignBridge learns that variation from the
           community instead of expecting everyone to sign like one recording.
         </p>
       </header>
 
-      <section className="grid sm:grid-cols-3 gap-3">
-        {[
-          ["1 · Measure against the body", "Hand position is measured from the signer's shoulders, in shoulder widths, and handshape from finger joint angles. Height, build and where you stand in the frame stop mattering."],
-          ["2 · Group takes into forms", `Takes of the same meaning that look alike become one form; its learned tolerance grows with the variation between them. Takes that differ by more than ${Math.round(SPLIT * 100)}% of the gap between different signs become a separate form, so a word can have several correct signs.`],
-          ["3 · Deaf-led approval", "Votes from Deaf and hard-of-hearing signers count double, and a sign is verified only with at least one. Verified forms get more tolerance; your own corrections teach the camera how you sign, on your device."],
-        ].map(([t, d]) => (
-          <div key={t} className="lift rounded-3xl border border-black/10 bg-surface p-4">
-            <p className="font-medium">{t}</p>
-            <p className="text-sm text-black/60 mt-1">{d}</p>
-          </div>
-        ))}
+      <section className="flex max-w-2xl flex-col gap-4 text-lg">
+        <p><b>Your size doesn&rsquo;t matter.</b> It measures your hands from your shoulders, so it doesn&rsquo;t matter how tall you are or where you stand.</p>
+        <p><b>A word can have several signs.</b> When people sign a word in clearly different ways, it keeps each way instead of mixing them together.</p>
+        <p><b>Deaf signers decide.</b> A sign is approved only when at least one Deaf or hard-of-hearing signer says it&rsquo;s right, and their answers count double.</p>
       </section>
 
-      <section className="grid grid-cols-2 sm:grid-cols-6 gap-3 text-center">
+      {!!model?.templates.length && <section className="grid grid-cols-2 sm:grid-cols-6 gap-3 text-center">
         {(
           [
             ["takes", model?.templates.length],
@@ -69,31 +62,31 @@ export default function LearnedPage() {
             ["tap-to-correct top-5", stats?.total ? `${Math.round((stats.top5 ?? 0) * 100)}%` : "–"],
           ] as const
         ).map(([l, v]) => (
-          <div key={l} className="rounded-2xl border border-black/10 bg-white p-3">
+          <div key={l} className="rounded-xl border border-black/10 bg-white p-3">
             <p className="text-2xl font-semibold tabular-nums">{v ?? <span className="skeleton inline-block w-10 h-6" />}</p>
-            <p className="text-xs text-black/50">{l}</p>
+            <p className="text-xs text-black/65">{l}</p>
           </div>
         ))}
-      </section>
+      </section>}
 
       <section>
         <div className="flex items-baseline justify-between gap-3">
           <h2 className="text-xl font-semibold">What it knows</h2>
-          <p className="text-xs text-black/50">{bodyRelative} of {model?.templates.length ?? 0} takes have body tracking · goal: {SIGNER_GOAL} signers per sign</p>
+          <p className="text-xs text-black/65">{bodyRelative} of {model?.templates.length ?? 0} takes have body tracking · goal: {SIGNER_GOAL} signers per sign</p>
         </div>
         {!model ? (
-          <div className="mt-3 flex flex-col gap-2">{[0, 1, 2].map((i) => <div key={i} className="skeleton h-14 rounded-2xl" />)}</div>
+          <div className="mt-3 flex flex-col gap-2">{[0, 1, 2].map((i) => <div key={i} className="skeleton h-14 rounded-xl" />)}</div>
         ) : rows.length === 0 ? (
-          <p className="mt-3 text-black/60">Nothing yet. <Link href="/contribute" className="underline">Record the first sign</Link>.</p>
+          <p className="mt-3 text-black/65">Nothing yet. <Link href="/contribute" className="underline">Record the first sign</Link>.</p>
         ) : (
           <ul className="mt-3 flex flex-col gap-2 enter-stagger">
             {rows.map(({ vs, takes, signers }) => {
               const first = vs[0].members[0].item;
               return (
-                <li key={vs[0].concept} className="rounded-2xl border border-black/10 bg-white p-3 flex flex-wrap items-center gap-3">
+                <li key={vs[0].concept} className="rounded-xl border border-black/10 bg-white p-3 flex flex-wrap items-center gap-3">
                   <div className="min-w-40">
-                    <p className="font-mono uppercase text-sm">{first.gloss}</p>
-                    <p className="text-xs text-black/50">{first.english}</p>
+                    <p className="uppercase font-semibold text-sm">{first.gloss}</p>
+                    <p className="text-xs text-black/65">{first.english}</p>
                   </div>
                   <div className="flex flex-wrap gap-1.5 flex-1">
                     {vs.map((v, i) => (
@@ -101,7 +94,7 @@ export default function LearnedPage() {
                         {v.view === "side" ? "↻ side · " : ""}
                         {vs.length > 1 ? `Form ${i + 1}` : "1 form"} · {v.members.length} take{v.members.length > 1 ? "s" : ""} · {v.signers} signer{v.signers > 1 ? "s" : ""}
                         {v.verified ? " · ✓" : ""}
-                        {regionsOf(v.members).map((r) => ` · 📍 ${r}`).join("")}
+                        {regionsOf(v.members).map((r) => ` · ${r}`).join("")}
                       </span>
                     ))}
                   </div>
@@ -109,7 +102,7 @@ export default function LearnedPage() {
                     <div className="h-1.5 rounded-full bg-black/5 overflow-hidden">
                       <div className="h-full bg-accent rounded-full" style={{ width: `${Math.min(100, (signers / SIGNER_GOAL) * 100)}%` }} />
                     </div>
-                    <p className="text-[11px] text-black/50 mt-1">
+                    <p className="text-xs text-black/65 mt-1">
                       {signers >= SIGNER_GOAL ? "camera-ready" : `${SIGNER_GOAL - signers} more signer${SIGNER_GOAL - signers > 1 ? "s" : ""} needed`} · {takes} take{takes > 1 ? "s" : ""}
                       {!vs.some((v) => v.view === "side") && " · no side view yet"}
                     </p>
@@ -121,8 +114,8 @@ export default function LearnedPage() {
         )}
       </section>
 
-      <p className="text-sm text-black/60">
-        Every recording is consented, credited and tied to who made it and where they learned to sign. That verified,
+      <p className="text-sm text-black/65">
+        Every recording is consented, credited and tied to who made it and where they learned to sign. That
         Deaf-approved record is what the camera learns from.{" "}
         <Link href="/contribute" className="underline">Add a take →</Link>
       </p>

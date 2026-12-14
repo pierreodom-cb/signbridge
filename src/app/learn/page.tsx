@@ -47,18 +47,18 @@ const QUICK_RULES: { kind: "Do" | "Don't"; text: string }[] = [
   },
 ];
 
-const card = "rounded-2xl bg-white border border-black/10 p-5";
-const h2 = "text-2xl font-semibold tracking-tight";
-const h3 = "font-semibold tracking-tight";
+const card = "rounded-xl bg-white border border-black/10 p-5";
+const h2 = "text-2xl font-semibold ";
+const h3 = "font-semibold ";
 
 export default function LearnPage() {
   return (
     <article className="py-8 sm:py-12">
       <header className="mb-8">
-        <p className="text-sm font-semibold uppercase tracking-wide text-accent">
+        <p className="text-sm font-semibold  text-accent">
           Guide
         </p>
-        <h1 className="mt-2 text-3xl sm:text-4xl font-semibold tracking-tight">
+        <h1 className="mt-2 text-3xl sm:text-4xl font-semibold ">
           Communicating with Deaf people in the US
         </h1>
         <p className="mt-3 max-w-2xl text-black/70">
@@ -71,7 +71,7 @@ export default function LearnPage() {
       </header>
 
       <nav aria-label="On this page" className={`${card} mb-12`}>
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-black/60">
+        <h2 className="text-sm font-semibold  text-black/65">
           On this page
         </h2>
         <ul className="mt-3 flex flex-wrap gap-2">
@@ -79,7 +79,7 @@ export default function LearnPage() {
             <li key={t.id}>
               <a
                 href={`#${t.id}`}
-                className="inline-block rounded-full border border-black/10 px-3 py-1.5 text-sm font-medium text-accent hover:bg-accent hover:text-white"
+                className="inline-block rounded-lg border border-black/10 px-3 py-1.5 text-sm font-medium text-accent hover:bg-accent hover:text-white"
               >
                 {t.label}
               </a>
@@ -103,7 +103,7 @@ export default function LearnPage() {
           {QUICK_RULES.map((r) => (
             <li key={r.text} className={card}>
               <span
-                className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                className={`inline-block rounded-lg px-2.5 py-0.5 text-xs font-semibold ${
                   r.kind === "Do"
                     ? "bg-accent text-white"
                     : "bg-black/10 text-black/80"
@@ -156,14 +156,14 @@ export default function LearnPage() {
           The face, head and body are part of the grammar. Changing them can
           change a statement into a question, or a positive into a negative.
         </p>
-        <div className="mt-5 overflow-x-auto rounded-2xl bg-white border border-black/10">
+        <div className="mt-5 overflow-x-auto rounded-xl bg-white border border-black/10">
           <table className="w-full min-w-[36rem] text-left text-sm">
             <caption className="sr-only">
               Non-manual markers in ASL, what they look like, and when they are
               used
             </caption>
             <thead>
-              <tr className="border-b border-black/10 text-black/60">
+              <tr className="border-b border-black/10 text-black/65">
                 <th scope="col" className="px-4 py-3 font-semibold">
                   Marker
                 </th>
@@ -180,7 +180,7 @@ export default function LearnPage() {
                 <tr key={m.name} className="border-b border-black/5 align-top last:border-0">
                   <th
                     scope="row"
-                    className="px-4 py-3 font-semibold tracking-tight"
+                    className="px-4 py-3 font-semibold "
                   >
                     {m.name}
                   </th>
@@ -213,7 +213,7 @@ export default function LearnPage() {
                 <h3 className={h3}>
                   <span className="text-accent">{group.category}</span>
                 </h3>
-                <span aria-hidden className="ml-auto text-black/40 transition-[rotate] duration-200 group-open:rotate-45">＋</span>
+                <span aria-hidden className="ml-auto text-black/65 transition-[rotate] duration-200 group-open:rotate-45">＋</span>
               </summary>
               <ul className="mt-3 list-disc space-y-2 pl-5 text-sm text-black/70">
                 {group.tips.map((tip) => (

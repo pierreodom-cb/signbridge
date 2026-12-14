@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { RegionSelect } from "@/components/RegionPicker";
+import { buzz } from "@/lib/buzz";
 import type { View } from "@/lib/engine";
 import { parseRegion } from "@/lib/regions";
 import { SIGNER_TYPES } from "@/lib/signer";
@@ -44,7 +45,7 @@ export default function ContributeForm() {
   const [status, setStatus] = useState<string | null>(null);
   const [isError, setIsError] = useState(false);
   const [errKey, setErrKey] = useState(0);
-  const fail = (msg: string) => { setStatus(msg); setIsError(true); setErrKey((k) => k + 1); };
+  const fail = (msg: string) => { buzz("problem"); setStatus(msg); setIsError(true); setErrKey((k) => k + 1); };
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState<string[]>([]);
   const takesOf = (g: string) => saved.filter((x) => x === g).length;
@@ -111,7 +112,7 @@ export default function ContributeForm() {
         consent_training: consentTraining,
         updated_at: new Date().toISOString(),
       });
-      setStatus("Saving meaning…");
+      setStatus("Saving…");
       let concept = concepts.find((c) => c.english.toLowerCase() === conceptText.trim().toLowerCase());
       if (!concept) {
         const { data, error } = await supabase
@@ -127,7 +128,7 @@ export default function ContributeForm() {
         else concept = data as Concept;
         setConcepts((cs) => [...cs, concept!]);
       }
-      setStatus("Uploading video to Supabase Storage…");
+      setStatus("Uploading your video…");
       const ext = recording.mime.includes("mp4") ? "mp4" : "webm";
       const path = `${user.id}/${crypto.randomUUID()}.${ext}`;
       const up = await supabase.storage.from(BUCKET).upload(path, recording.blob, { contentType: recording.mime });
@@ -159,6 +160,7 @@ export default function ContributeForm() {
       localStorage.setItem("signbridge:name", name);
       localStorage.setItem("signbridge:signerType", signerType);
       localStorage.setItem("signbridge:consentTraining", consentTraining ? "1" : "0");
+      buzz("done");
       setSaved((s) => [g, ...s]);
       setRecording(null);
       setWarned([]);
@@ -185,67 +187,51 @@ export default function ContributeForm() {
     }
   }
 
-  const input = "rounded-xl border border-black/15 px-3 py-2 bg-white w-full";
+  const input = "mt-1 min-h-11 w-full rounded-lg border-2 border-accent/30 bg-surface px-3 py-2 font-normal";
 
   return (
     <form onSubmit={submit} className="grid lg:grid-cols-2 gap-6">
       <div className="flex flex-col gap-4">
-        <div className="flex items-center gap-2 text-sm" aria-label="Takes for this sign">
+        {conceptText.trim() && <p className="text-5xl font-bold break-words">{conceptText}</p>}
+        <div className="flex flex-wrap items-center gap-2 text-sm" aria-label="Takes for this sign">
           {VIEW_PLAN.map((v, i) => (
             <span
               key={i}
-              className={`rounded-full px-3 py-1 border transition-colors ${i < takeIndex ? "bg-emerald-50 border-emerald-200 text-emerald-900" : i === takeIndex ? "bg-accent text-white border-accent" : "border-black/10 text-black/50"}`}
+              className={`rounded-lg px-3 py-1.5 border-2 ${i < takeIndex ? "bg-emerald-50 border-emerald-200 text-emerald-900" : i === takeIndex ? "bg-accent text-white border-accent" : "border-black/10 text-black/65"}`}
             >
-              {i < takeIndex ? "✓ " : ""}Take {i + 1} · {skipSide[currentGloss] && v === "side" ? "front" : v === "side" ? "side (90°)" : "front"}
+              {i < takeIndex ? "✓ " : ""}{i + 1}. {skipSide[currentGloss] && v === "side" ? "Front" : v === "side" ? "Side" : "Front"}
             </span>
           ))}
           {plannedView === "side" && (
-            <button type="button" onClick={() => setSkipSide((m) => ({ ...m, [currentGloss]: true }))} className="ml-auto text-xs underline text-black/50">
+            <button type="button" onClick={() => setSkipSide((m) => ({ ...m, [currentGloss]: true }))} className="ml-auto text-xs underline text-black/65">
               Can&rsquo;t turn? Skip side view
             </button>
           )}
         </div>
         <Recorder onRecorded={(r) => { setRecording(r); setWarned([]); }} view={plannedView} />
         {saved.length > 0 && (
-          <div key={saved.length} className="chip-in rounded-2xl bg-emerald-50 border border-emerald-200 p-4 text-sm">
+          <div key={saved.length} className="chip-in rounded-xl bg-emerald-50 border border-emerald-200 p-4 text-sm">
             <p className="font-medium text-emerald-900">Saved this session:</p>
             <p className="font-mono mt-1">
               {[...new Set(saved)].map((g) => `${g} ×${takesOf(g)}`).join(" · ")}
             </p>
-            <Link href="/camera" className="underline text-emerald-900 mt-2 inline-block">Test them in the camera translator →</Link>
+            <Link href="/camera" className="underline text-emerald-900 mt-2 inline-block">Try them with the camera</Link>
           </div>
         )}
         <MyTakes refresh={saved.length} />
       </div>
-      <div className="flex flex-col gap-3 rounded-[32px] bg-surface border border-black/10 p-5">
+      <div className="flex flex-col gap-4">
         <label className="text-sm font-medium">
-          Meaning (English)
+          What does it mean in English?
           <input list="concepts" value={conceptText} onChange={(e) => { setConceptText(e.target.value); setGloss(signKey(e.target.value).replace(/ /g, "-")); setWarned([]); }} className={input} placeholder="hello, thank you, doctor…" maxLength={60} />
           <datalist id="concepts">
             {concepts.map((c) => <option key={c.id} value={c.english}>{c.aliases.slice(0, 4).join(", ")}</option>)}
           </datalist>
         </label>
-        <label className="text-sm font-medium">
-          ASL gloss
-          <input value={gloss} onChange={(e) => setGloss(e.target.value)} className={`${input} font-mono uppercase`} placeholder="THANK-YOU" maxLength={60} />
-        </label>
-        <label className="text-sm font-medium">
-          Version <span className="text-black/40 font-normal">(optional, if there&rsquo;s more than one way to sign it)</span>
-          <input value={variant} onChange={(e) => setVariant(e.target.value)} className={input} placeholder="e.g. Black ASL, older sign" maxLength={80} />
-        </label>
-        <div className="grid grid-cols-3 gap-3">
-          <label className="text-sm font-medium">Handshape<input value={handshape} onChange={(e) => setHandshape(e.target.value)} className={input} placeholder="flat B" maxLength={80} /></label>
-          <label className="text-sm font-medium">Location<input value={location} onChange={(e) => setLocation(e.target.value)} className={input} placeholder="chin" maxLength={80} /></label>
-          <label className="text-sm font-medium">Movement<input value={movement} onChange={(e) => setMovement(e.target.value)} className={input} placeholder="out, down" maxLength={80} /></label>
-        </div>
-        <label className="text-sm font-medium">
-          Notes <span className="text-black/40 font-normal">(facial grammar, usage, cultural context)</span>
-          <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} className={input} maxLength={500} />
-        </label>
-        <fieldset className="grid grid-cols-2 gap-3 items-end rounded-2xl border border-black/10 p-3">
-          <legend className="px-1 text-xs text-black/50">About you</legend>
+        <fieldset className="grid grid-cols-2 gap-3 items-end border-t border-black/15 pt-3">
+          <legend className="pr-3 font-bold">About you</legend>
           <label className="text-sm font-medium">
-            Your name <span className="text-black/40 font-normal">(credit)</span>
+            Your name <span className="text-black/65 font-normal">(credit)</span>
             <input value={name} onChange={(e) => setName(e.target.value)} className={input} maxLength={60} />
           </label>
           <label className="text-sm font-medium">
@@ -261,17 +247,40 @@ export default function ContributeForm() {
           </label>
           <label className="text-sm flex items-start gap-2 pb-2">
             <input type="checkbox" checked={consentTraining} onChange={(e) => setConsentTraining(e.target.checked)} className="w-4 h-4 mt-0.5" />
-            <span>Use my takes to teach SignBridge&rsquo;s camera <span className="block text-xs text-black/50">You can withdraw them any time.</span></span>
+            <span>Use my takes to teach SignBridge&rsquo;s camera <span className="block text-xs text-black/65">You can withdraw them any time.</span></span>
           </label>
-          <p className="col-span-2 text-xs text-black/50">
+          <p className="col-span-2 text-xs text-black/65">
             Shown with your signs: your name, where you learned to sign, and whether you&rsquo;re Deaf or hard of hearing. Any other
             answer to &ldquo;I am&rdquo; stays private.
           </p>
-          <p className="col-span-2 text-xs text-black/50">Deaf and hard-of-hearing signers&rsquo; approvals count double when verifying signs, and every verified sign needs at least one.</p>
+          <p className="col-span-2 text-xs text-black/65">Deaf and hard-of-hearing signers&rsquo; approvals count double, and every approved sign needs at least one.</p>
         </fieldset>
-        <button disabled={busy || !recording} className={`rounded-xl bg-accent text-white py-3.5 font-medium disabled:opacity-50 mt-2 shadow-sm shadow-accent/30 ${busy ? "shimmer" : ""}`}>
-          {busy ? <><span className="spinner mr-2" aria-hidden />Saving…</> : recording ? `Publish take ${takeIndex + 1} (CC BY 4.0)` : "Record an ASL sign to publish"}
+        <details>
+          <summary className="cursor-pointer py-2 font-semibold">Add more about this sign (optional)</summary>
+          <div className="flex flex-col gap-4 pt-2">
+        <label className="text-sm font-medium">
+          ASL gloss
+          <input value={gloss} onChange={(e) => setGloss(e.target.value)} className={`${input} uppercase font-semibold`} placeholder="THANK-YOU" maxLength={60} />
+        </label>
+        <label className="text-sm font-medium">
+          Version <span className="text-black/65 font-normal">(optional, if there&rsquo;s more than one way to sign it)</span>
+          <input value={variant} onChange={(e) => setVariant(e.target.value)} className={input} placeholder="e.g. Black ASL, older sign" maxLength={80} />
+        </label>
+        <div className="grid grid-cols-3 gap-3">
+          <label className="text-sm font-medium">Handshape<input value={handshape} onChange={(e) => setHandshape(e.target.value)} className={input} placeholder="flat B" maxLength={80} /></label>
+          <label className="text-sm font-medium">Location<input value={location} onChange={(e) => setLocation(e.target.value)} className={input} placeholder="chin" maxLength={80} /></label>
+          <label className="text-sm font-medium">Movement<input value={movement} onChange={(e) => setMovement(e.target.value)} className={input} placeholder="out, down" maxLength={80} /></label>
+        </div>
+        <label className="text-sm font-medium">
+          Notes <span className="text-black/65 font-normal">(facial grammar, usage, cultural context)</span>
+          <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} className={input} maxLength={500} />
+        </label>
+          </div>
+        </details>
+        <button disabled={busy || !recording} className={`mt-2 min-h-12 rounded-lg bg-accent text-lg font-bold text-white disabled:opacity-50`}>
+          {busy ? <><span className="spinner mr-2" aria-hidden />Saving…</> : recording ? `Publish take ${takeIndex + 1}` : "Record first, then publish"}
         </button>
+        <p className="text-sm text-black/65">Anyone can watch and share it if they credit you (CC BY 4.0).</p>
         {status && <p key={errKey} role={isError ? "alert" : "status"} className={`text-sm ${isError ? "shake text-rose-700 font-medium" : "text-black/70"}`}>{status}</p>}
       </div>
     </form>

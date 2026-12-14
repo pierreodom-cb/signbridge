@@ -364,37 +364,38 @@ export default function CameraPage() {
   return (
     <div className="flex flex-col gap-5 max-w-3xl mx-auto">
       <header>
-        <h1 className="text-3xl font-semibold tracking-tight">ASL → English camera</h1>
-        <p className="text-black/60 mt-1">
-          Point your phone at someone signing ASL. When they pause or lower their hands, SignBridge compares the sign with
-          every way the community has signed it and captions its best guess. Once they&rsquo;ve finished signing, it asks about
-          any sign it was unsure of. A correction teaches it what tells the two signs apart.
+        <h1 className="text-4xl font-bold">Camera</h1>
+        <p className="mt-2 text-lg text-black/75">
+          Point it at someone signing, one sign at a time. It shows its best guess in English and asks when it isn&rsquo;t sure. It
+          makes mistakes, so don&rsquo;t use it for anything important.
         </p>
       </header>
 
-      <div className="relative rounded-3xl overflow-hidden bg-black aspect-[4/3]">
+      <div className="relative sign-frame aspect-[4/3]">
         <video ref={video} muted playsInline className={`w-full h-full object-cover ${mirror}`} />
         <canvas ref={composite} className={`absolute inset-0 w-full h-full object-cover ${mirror} ${cleanBg && on ? "" : "hidden"}`} />
         <canvas ref={overlay} className={`absolute inset-0 w-full h-full object-cover pointer-events-none ${mirror}`} />
         {!on && (
-          <button onClick={() => { setError(null); setOn(true); }} className="pulse-ring absolute inset-0 m-auto h-fit w-fit rounded-full bg-white px-6 py-3 font-medium text-lg">
-            📷 Start translating
+          <button onClick={() => { setError(null); setOn(true); }} className="absolute inset-0 m-auto h-fit min-h-12 w-fit rounded-lg bg-mark px-5 text-lg font-bold">
+            Turn on camera
           </button>
         )}
+      </div>
+
         {on && (
-          <div className="absolute top-3 inset-x-3 flex flex-wrap gap-1.5 items-start">
-            <span className="rounded-full bg-black/60 text-white text-xs px-3 py-1">
-              {state === "signing" ? <><span className="inline-block w-2 h-2 rounded-full bg-red-500 animate-pulse mr-1.5 align-middle" />watching sign…</> : "○ waiting for hands"}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-semibold">
+            <span className="text-black/75">
+              {state === "signing" ? "Watching the sign" : "Waiting for hands"}
             </span>
             {issues.map((t) => (
-              <span key={t} className="chip-in rounded-full bg-amber-400/90 text-black text-xs px-3 py-1 font-medium">⚠ {t}</span>
+              <span key={t} className="rounded-lg bg-mark px-3 py-1">⚠ {t}</span>
             ))}
-            {quality && !issues.length && <span className="rounded-full bg-emerald-500/80 text-white text-xs px-3 py-1">✓ good framing</span>}
-            <span className="ml-auto rounded-full bg-black/60 text-white text-xs px-3 py-1">{concepts} sign{concepts === 1 ? "" : "s"} · {model.variants.length} form{model.variants.length === 1 ? "" : "s"}</span>
+            {quality && !issues.length && <span className="text-emerald-800">✓ I can see you</span>}
+            <span className="ml-auto text-sm font-normal text-black/65">{concepts} sign{concepts === 1 ? "" : "s"} known</span>
           </div>
         )}
-        <div className="absolute bottom-0 inset-x-0 p-4 bg-gradient-to-t from-black/90 to-transparent text-white min-h-24 flex items-end">
-          <p className="text-2xl font-medium leading-snug" aria-live="polite">
+        <div className="flex min-h-24 items-center rounded-xl bg-foreground p-5 text-white">
+          <p className="text-3xl font-semibold leading-snug" aria-live="polite">
             {sentence ? (
               <span key={sentence} className="chip-in inline-block">
                 {words.map((w) => {
@@ -409,11 +410,11 @@ export default function CameraPage() {
                 })}
               </span>
             ) : (
-              <span className="text-white/60 text-base">
+              <span className="block text-lg font-normal leading-snug text-white/90">
                 {loading
                   ? "Loading the community's signs…"
                   : model.templates.length === 0
-                    ? "The camera hasn't learned any ASL signs yet. Record some on Contribute (one sign per take, 3 takes each), then come back."
+                    ? "The camera doesn't know any signs yet. It learns from the signs people record here."
                     : recent && recent.chosen === null
                       ? "Saw a sign it doesn't know yet."
                       : "Sign, then pause or lower your hands: captions appear here"}
@@ -421,25 +422,24 @@ export default function CameraPage() {
             )}
           </p>
         </div>
-      </div>
 
       {error && <p className="text-sm text-rose-700">{error}</p>}
 
-      {learned && <p className="chip-in rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-sm px-4 py-2" role="status">✓ {learned}</p>}
+      {learned && <p className="chip-in rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-sm px-4 py-2" role="status">✓ {learned}</p>}
 
       {asking && (
-        <section className="enter rounded-3xl border border-amber-300 bg-amber-50/60 p-4" aria-label="Check the signs it was unsure about">
-          <p className="text-sm text-black/60">
+        <section className="enter rounded-xl border border-amber-300 bg-amber-50/60 p-4" aria-label="Check the signs it was unsure about">
+          <p className="text-sm text-black/65">
             You signed:{" "}
             {said.map((w) => (
-              <span key={w.id} className={`font-mono uppercase ${w.id === asking.id ? "font-semibold text-black bg-amber-200 rounded px-1" : ""}`}>
+              <span key={w.id} className={`uppercase font-semibold ${w.id === asking.id ? "font-semibold text-black bg-amber-200 rounded px-1" : ""}`}>
                 {w.chosen !== null ? w.cands[w.chosen].item.gloss : "?"}{" "}
               </span>
             ))}
             {pending.length > 1 && <span className="ml-1 text-xs">({pending.length} to check)</span>}
           </p>
           <p className="mt-2 font-medium">
-            {asking.chosen !== null ? <>Was the highlighted sign <span className="font-mono uppercase">{asking.cands[asking.chosen].item.gloss}</span>?</> : "Which sign was the highlighted one?"}
+            {asking.chosen !== null ? <>Was the highlighted sign <span className="uppercase font-semibold">{asking.cands[asking.chosen].item.gloss}</span>?</> : "Which sign was the highlighted one?"}
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             {asking.chosen !== null && (
@@ -450,50 +450,50 @@ export default function CameraPage() {
             {asking.cands.map((c, i) =>
               i === asking.chosen ? null : (
                 <button key={c.concept} onClick={() => choose(asking, i)} className="hit lift rounded-xl border border-black/10 bg-white px-3 py-2 text-left">
-                  <span className="font-mono uppercase text-sm">{c.item.gloss}</span>
-                  <span className="block text-[11px] text-black/50">{c.item.english}</span>
+                  <span className="uppercase font-semibold text-sm">{c.item.gloss}</span>
+                  <span className="block text-xs text-black/65">{c.item.english}</span>
                 </button>
               ),
             )}
-            <button onClick={() => choose(asking, null)} className="hit rounded-xl border border-dashed border-black/20 px-3 py-2 text-sm text-black/60">None of these</button>
+            <button onClick={() => choose(asking, null)} className="hit rounded-xl border border-dashed border-black/20 px-3 py-2 text-sm text-black/65">None of these</button>
             <button
               onClick={() => setWords((ws) => ws.map((x) => (x.id === asking.id ? { ...x, skipped: true } : x)))}
-              className="hit rounded-xl px-3 py-2 text-sm text-black/50 underline"
+              className="hit rounded-xl px-3 py-2 text-sm text-black/65 underline"
             >
               Skip
             </button>
           </div>
-          <p className="mt-2 text-xs text-black/50">If it guessed wrong, your answer teaches it what tells the two signs apart.</p>
+          <p className="mt-2 text-xs text-black/65">If it guessed wrong, your answer teaches it what tells the two signs apart.</p>
         </section>
       )}
 
       {picking && (
-        <section className="enter rounded-3xl border border-black/10 bg-surface p-4" aria-label="Pick the sign you made">
-          <p className="text-sm font-medium">Which sign was it? <span className="text-black/50 font-normal">Your answer teaches the camera how you sign.</span></p>
+        <section className="enter rounded-xl border border-black/10 bg-surface p-4" aria-label="Pick the sign you made">
+          <p className="text-sm font-medium">Which sign was it? <span className="text-black/65 font-normal">Your answer teaches the camera how you sign.</span></p>
           <div className="mt-3 flex flex-wrap gap-2">
             {picking.cands.map((c, i) => (
               <button key={c.concept} onClick={() => choose(picking, i)} className="hit lift rounded-xl border border-black/10 bg-white px-3 py-2 text-left">
-                <span className="font-mono uppercase text-sm">{c.item.gloss}</span>
-                <span className="block text-[11px] text-black/50">
+                <span className="uppercase font-semibold text-sm">{c.item.gloss}</span>
+                <span className="block text-xs text-black/65">
                   {c.item.english} · {(Math.max(0, 1 - c.score / 2) * 100).toFixed(0)}% match
                   {c.variants > 1 && ` · form ${c.variant} of ${c.variants}`}
-                  {c.personal ? " · your take" : c.verified ? " · ✓ verified" : ""}
+                  {c.personal ? " · your take" : c.verified ? " · ✓ approved" : ""}
                 </span>
               </button>
             ))}
-            <button onClick={() => choose(picking, null)} className="hit rounded-xl border border-dashed border-black/20 px-3 py-2 text-sm text-black/60">None of these</button>
+            <button onClick={() => choose(picking, null)} className="hit rounded-xl border border-dashed border-black/20 px-3 py-2 text-sm text-black/65">None of these</button>
           </div>
         </section>
       )}
 
       <div className="flex flex-wrap gap-2 items-end">
         <button onClick={() => setFacing((f) => (f === "user" ? "environment" : "user"))} className="rounded-xl border border-black/15 px-3 py-2 bg-white">
-          🔄 {facing === "user" ? "Front" : "Back"} camera
+          {facing === "user" ? "Front" : "Back"} camera
         </button>
-        <button onClick={speak} disabled={!sentence} className="rounded-xl bg-accent text-white px-4 py-2 disabled:opacity-50">🔊 Speak</button>
+        <button onClick={speak} disabled={!sentence} className="rounded-xl bg-accent text-white px-4 py-2 disabled:opacity-50">Speak it aloud</button>
         <button onClick={() => { setWords([]); setSelected(null); setReview(null); }} className="rounded-xl border border-black/15 px-3 py-2 bg-white">Clear</button>
         {on && <button onClick={() => { sessionStorage.removeItem(CAMERA_KEY); setOn(false); }} className="rounded-xl border border-black/15 px-3 py-2 bg-white">Stop</button>}
-        <label className="text-xs text-black/60 flex flex-col gap-1 ml-auto">
+        <label className="text-xs text-black/65 flex flex-col gap-1 ml-auto">
           Match tolerance ({tolerance.toFixed(2)})
           <input type="range" min={0.6} max={1.6} step={0.05} value={tolerance} onChange={(e) => setTolerance(+e.target.value)} />
         </label>
@@ -505,16 +505,16 @@ export default function CameraPage() {
         <Toggle on={cleanBg} set={setCleanBg} label="Clean background" hint="removes people and clutter behind the signer" />
         <Toggle on={faceOn} set={setFaceOn} label="Facial grammar" hint="brows and head shakes mark questions and negation" />
         <Toggle on={autoSpeak} set={setAutoSpeak} label="Speak each sign" hint="plays through paired earbuds or glasses" />
-        <Toggle on={!!hud} set={(v) => setHud(v ? newCode() : null)} label="👓 Captions on glasses" hint="Meta Ray-Ban Display or any 2nd screen" />
+        <Toggle on={!!hud} set={(v) => setHud(v ? newCode() : null)} label="Captions on glasses" hint="Meta Ray-Ban Display or any 2nd screen" />
       </div>
 
       {hud && (
-        <div className="enter rounded-2xl border border-accent/30 bg-accent/5 p-4 text-sm">
+        <div className="enter rounded-xl border border-accent/30 bg-accent/5 p-4 text-sm">
           <p>
             On your glasses (Meta Ray-Ban Display web app) or any second screen, open{" "}
             <a href={hudUrl} target="_blank" rel="noreferrer" className="font-mono underline break-all">{hudUrl}</a>
           </p>
-          <p className="mt-1 text-black/60">Pairing code <span className="font-mono font-semibold tracking-widest text-black">{hud}</span>. Captions stream live; with &ldquo;Speak each sign&rdquo; on, the voice plays through the glasses&rsquo; speakers when they&rsquo;re paired to this phone.</p>
+          <p className="mt-1 text-black/65">Pairing code <span className="font-mono font-semibold tracking-widest text-black">{hud}</span>. Captions stream live; with &ldquo;Speak each sign&rdquo; on, the voice plays through the glasses&rsquo; speakers when they&rsquo;re paired to this phone.</p>
         </div>
       )}
 
@@ -524,27 +524,27 @@ export default function CameraPage() {
             <li key={w.id}>
               <button
                 onClick={() => setSelected(w.id === selected ? null : w.id)}
-                className={`chip-in rounded-lg px-2.5 py-1.5 text-sm border text-left ${w.chosen !== null ? (w.confident || w.corrected ? "bg-white border-black/10" : "bg-amber-50 border-dashed border-amber-300") : "bg-slate-100 border-dashed border-black/20 text-black/50"} ${w.id === selected || w.id === asking?.id ? "ring-2 ring-accent" : ""}`}
+                className={`chip-in rounded-lg px-2.5 py-1.5 text-sm border text-left ${w.chosen !== null ? (w.confident || w.corrected ? "bg-white border-black/10" : "bg-amber-50 border-dashed border-amber-300") : "bg-slate-100 border-dashed border-black/20 text-black/65"} ${w.id === selected || w.id === asking?.id ? "ring-2 ring-accent" : ""}`}
               >
                 {w.chosen !== null ? (
                   <>
-                    <span className="font-mono uppercase">{w.cands[w.chosen].item.gloss}</span>
-                    {w.corrected && <span className="text-[10px] text-emerald-700"> ✓ you</span>}
-                    {!w.confident && !w.corrected && <span className="text-[10px] text-amber-700"> guess</span>}
-                    {w.cands[w.chosen].resolvedBy && !w.corrected && <span className="block text-[10px] text-black/50">told apart by {ASPECT_TEXT[w.cands[w.chosen].resolvedBy!]}</span>}
-                    {w.cands[w.chosen].byRegion && !w.corrected && <span className="block text-[10px] text-black/50">📍 close call, picked by region</span>}
+                    <span className="uppercase font-semibold">{w.cands[w.chosen].item.gloss}</span>
+                    {w.corrected && <span className="text-xs text-emerald-700"> ✓ you</span>}
+                    {!w.confident && !w.corrected && <span className="text-xs text-amber-700"> guess</span>}
+                    {w.cands[w.chosen].resolvedBy && !w.corrected && <span className="block text-xs text-black/65">told apart by {ASPECT_TEXT[w.cands[w.chosen].resolvedBy!]}</span>}
+                    {w.cands[w.chosen].byRegion && !w.corrected && <span className="block text-xs text-black/65">close call, picked by region</span>}
                   </>
                 ) : (
-                  <>? <span className="text-[10px]">tap to pick</span></>
+                  <>? <span className="text-xs">tap to pick</span></>
                 )}
-                {w.tags.map((t) => <span key={t} className="block text-[10px] text-accent">{TAG_LABEL[t]}</span>)}
+                {w.tags.map((t) => <span key={t} className="block text-xs text-accent">{TAG_LABEL[t]}</span>)}
               </button>
             </li>
           ))}
         </ol>
       )}
 
-      <p className="text-xs text-black/50">
+      <p className="text-xs text-black/65">
         Learned from {model.templates.length} takes by {signers} signers, grouped into {model.variants.length} ways of signing {concepts} meanings.{" "}
         <Link href="/learned" className="underline">How the camera learns →</Link> Video never leaves your device: only body and hand
         landmarks are compared, in the browser. This is a learning and lookup tool, not a replacement for a qualified interpreter.

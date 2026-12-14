@@ -120,11 +120,10 @@ export default function DecipherPage() {
   return (
     <div className="flex flex-col gap-6">
       <header className="max-w-3xl">
-        <h1 className="text-3xl font-semibold tracking-tight">Help decipher ASL</h1>
-        <p className="text-black/60 mt-1">
-          Deaf-made ASL videos with <strong>no captions at all</strong>. Fluent signers translate them segment by segment into
-          English. When {CONFIRMED} other people confirm a segment, it becomes a teaching moment: a
-          signer re-records that sign, and the camera translator learns it.
+        <h1 className="text-4xl font-bold">Translate a video</h1>
+        <p className="mt-2 max-w-2xl text-lg text-black/75">
+          These videos were made by Deaf people and have no captions. If you&rsquo;re fluent, write what&rsquo;s signed, a few seconds
+          at a time. Two other people check each part.
         </p>
       </header>
 
@@ -134,11 +133,11 @@ export default function DecipherPage() {
             <button
               type="button"
               onClick={() => setActive(v)}
-              className={`lift text-left w-60 rounded-2xl border p-3 transition-colors ${active?.id === v.id ? "border-accent bg-accent/5" : "border-black/10 bg-surface"}`}
+              className={`lift text-left w-60 rounded-xl border p-3 transition-colors ${active?.id === v.id ? "border-accent bg-accent/5" : "border-black/10 bg-surface"}`}
             >
               <span className="text-xs font-semibold text-accent">{v.language_code ? `${byCode[v.language_code]?.flag} ${byCode[v.language_code]?.abbr}` : ""}</span>
               <span className="block text-sm font-medium line-clamp-2">{v.title}</span>
-              <span className="block text-xs text-black/50">{v.channel} · {v.has_captions ? "captioned" : "no captions"}</span>
+              <span className="block text-xs text-black/65">{v.channel} · {v.has_captions ? "captioned" : "no captions"}</span>
             </button>
           </li>
         ))}
@@ -147,7 +146,7 @@ export default function DecipherPage() {
       {active && (
         <div className="grid lg:grid-cols-[1.3fr_1fr] gap-6">
           <div className="flex flex-col gap-3">
-            <div className="rounded-3xl overflow-hidden bg-black aspect-video">
+            <div className="rounded-xl overflow-hidden bg-black aspect-video">
               <iframe
                 key={`${active.external_id}-${seek}`}
                 src={`https://www.youtube-nocookie.com/embed/${active.external_id}?start=${seek}&cc_load_policy=0&rel=0`}
@@ -157,7 +156,7 @@ export default function DecipherPage() {
                 allowFullScreen
               />
             </div>
-            <p className="text-xs text-black/50">
+            <p className="text-xs text-black/65">
               {l?.name} · <a className="underline" href={active.page_url} target="_blank" rel="noreferrer">{active.channel} on YouTube</a> · embedded, not re-hosted. {active.notes}
             </p>
 
@@ -172,7 +171,7 @@ export default function DecipherPage() {
                 <textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} maxLength={1000} className={input} />
               </label>
               <label className="text-sm font-medium">
-                Single sign in this segment? <span className="text-black/40 font-normal">(optional: makes it teachable)</span>
+                Single sign in this segment? <span className="text-black/65 font-normal">(optional: makes it teachable)</span>
                 <input list="dc-concepts" value={conceptText} onChange={(e) => setConceptText(e.target.value)} className={input} placeholder="e.g. deaf, thank you" />
                 <datalist id="dc-concepts">{concepts.map((c) => <option key={c.id} value={c.english} />)}</datalist>
               </label>
@@ -188,7 +187,7 @@ export default function DecipherPage() {
           <div className="flex flex-col gap-3">
             <h2 className="font-semibold">Translations so far ({translations.length})</h2>
             {translations.length === 0 && (
-              <p className="rounded-2xl border border-dashed border-black/20 p-6 text-sm text-black/60 text-center">
+              <p className="rounded-xl border border-dashed border-black/20 p-6 text-sm text-black/65 text-center">
                 Nobody has deciphered this video yet. Be the first.
               </p>
             )}
@@ -196,7 +195,7 @@ export default function DecipherPage() {
               {translations.map((t) => {
                 const confirmed = t.confirmations >= CONFIRMED;
                 return (
-                  <li key={t.id} className={`rounded-2xl border p-3 bg-surface ${confirmed ? "border-emerald-300" : "border-black/10"}`}>
+                  <li key={t.id} className={`rounded-xl border p-3 bg-surface ${confirmed ? "border-emerald-300" : "border-black/10"}`}>
                     <div className="flex items-center gap-2 text-xs">
                       <button type="button" onClick={() => setSeek(t.start_seconds)} className="font-mono text-accent underline">
                         {fmt(t.start_seconds)}{t.end_seconds ? `–${fmt(t.end_seconds)}` : ""}
@@ -208,7 +207,7 @@ export default function DecipherPage() {
                     </div>
                     <p className="mt-1.5">{t.text}</p>
                     <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-                      {t.translator_name && <span className="text-black/50">by {t.translator_name}</span>}
+                      {t.translator_name && <span className="text-black/65">by {t.translator_name}</span>}
                       {t.translator_id !== me && !confirmed && (
                         <button type="button" onClick={() => confirm(t)} className="hit min-h-9 px-3 rounded-lg border border-black/10 hover:bg-emerald-50">✓ Confirm</button>
                       )}

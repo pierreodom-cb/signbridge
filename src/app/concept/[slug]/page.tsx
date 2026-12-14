@@ -8,7 +8,7 @@ async function Concept({ params }: { params: Promise<{ slug: string }> }) {
 
 export default function ConceptPage(props: { params: Promise<{ slug: string }> }) {
   return (
-    <Suspense fallback={<p className="text-black/50">Loading…</p>}>
+    <Suspense fallback={<p className="text-black/65">Loading…</p>}>
       <Concept {...props} />
     </Suspense>
   );

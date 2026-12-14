@@ -70,7 +70,7 @@ export default function MyTakes({ refresh }: { refresh: number }) {
   }
 
   return (
-    <section className="rounded-2xl border border-black/10 bg-white p-4 text-sm" aria-label="Your takes">
+    <section className="rounded-xl border border-black/10 bg-white p-4 text-sm" aria-label="Your takes">
       <div className="flex items-center justify-between gap-3">
         <p className="font-medium">Your takes ({takes.length})</p>
         <button
@@ -87,15 +87,15 @@ export default function MyTakes({ refresh }: { refresh: number }) {
       <ul className="mt-2 flex flex-col divide-y divide-black/5">
         {takes.map((t) => (
           <li key={t.id} className="flex flex-wrap items-center gap-x-2 py-1.5">
-            <span className="font-mono uppercase">{t.gloss}</span>
-            <span className="text-xs text-black/50">
+            <span className="uppercase font-semibold">{t.gloss}</span>
+            <span className="text-xs text-black/65">
               {t.view === "side" ? "side" : "front"} · {t.status}
             </span>
             <button type="button" onClick={() => remove(t)} disabled={busy === t.id} className="ml-auto text-xs text-rose-700 underline disabled:opacity-50">
               Delete
             </button>
             {tallies[t.id] && (
-              <p className="w-full text-xs text-black/60">
+              <p className="w-full text-xs text-black/65">
                 {ANSWERS.filter((a) => tallies[t.id][a.id] > 0).map((a) => `${tallies[t.id][a.id]} ${a.short}`).join(" · ")}
               </p>
             )}
@@ -105,7 +105,7 @@ export default function MyTakes({ refresh }: { refresh: number }) {
           </li>
         ))}
       </ul>
-      {msg && <p className="mt-2 text-xs text-black/60" role="status">{msg}</p>}
+      {msg && <p className="mt-2 text-xs text-black/65" role="status">{msg}</p>}
     </section>
   );
 }

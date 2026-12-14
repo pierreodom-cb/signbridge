@@ -1,13 +1,16 @@
 @import "tailwindcss";
 
-/* Palette in OKLCH so equal lightness looks equal. */
+/* Blue-green, because signing hands stand out against it on most skin tones (Gallaudet's DeafSpace guide, 4.1).
+   Flat colour only: gradients and glows compete with the person signing. */
 :root {
-  --background: oklch(0.975 0.006 85);
-  --foreground: oklch(0.2 0.01 280);
-  --accent: oklch(0.52 0.2 268);
-  --surface: oklch(1 0 0);
-  /* Alpha borders blend into any background. */
-  --border: rgb(0 0 0 / 0.1);
+  --background: oklch(0.968 0.008 195);
+  --foreground: oklch(0.23 0.03 205);
+  --accent: oklch(0.43 0.078 203);
+  --surface: oklch(0.995 0.002 195);
+  /* Behind every signer. */
+  --wall: oklch(0.37 0.062 205);
+  /* "Look here": recording, playing, today. Used for nothing else. */
+  --mark: oklch(0.87 0.165 92);
   /* Lets height: auto animate (accordions / <details>). */
   interpolate-size: allow-keywords;
 }
@@ -17,14 +20,16 @@
   --color-foreground: var(--foreground);
   --color-accent: var(--accent);
   --color-surface: var(--surface);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-wall: var(--wall);
+  --color-mark: var(--mark);
+  --font-sans: var(--font-atkinson);
+  --font-mono: var(--font-atkinson-mono);
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  font-family: var(--font-atkinson), system-ui, sans-serif;
 }
 
 :focus-visible {
@@ -83,18 +88,6 @@ details[open]::details-content { block-size: auto; }
   mask-image: linear-gradient(90deg, transparent, black 6%, black 94%, transparent);
 }
 
-/* Gradients interpolated in OKLCH so they don't go grey in the middle. */
-.text-gradient {
-  background-image: linear-gradient(90deg in oklch, var(--accent), oklch(0.65 0.2 30));
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-  color: transparent;
-  -webkit-box-decoration-break: clone;
-  box-decoration-break: clone;
-}
-.scrim { background: linear-gradient(to top in oklch, rgb(0 0 0 / 0.85), transparent); }
-
 /* Bigger hit areas than the visible target (Fitts's law). */
 .hit { position: relative; }
 .hit::after { content: ""; position: absolute; inset: -8px; }
@@ -109,9 +102,9 @@ details[open]::details-content { block-size: auto; }
 @keyframes page-enter { from { opacity: 0; translate: 0 6px; } to { opacity: 1; translate: 0 0; } }
 .page-enter { animation: page-enter 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 
-/* Cards lift slightly on hover. */
+/* Cards you can open show it with their border; nothing moves next to a signer. */
 .lift { transition: translate 180ms ease-out, box-shadow 180ms ease-out, border-color 180ms ease-out; }
-.lift:hover { translate: 0 -2px; box-shadow: 0 10px 30px -12px rgb(0 0 0 / 0.18); }
+.lift:hover { border-color: var(--accent); }
 
 /* Spinner for busy buttons. */
 @keyframes spin { to { rotate: 360deg; } }
@@ -121,13 +114,8 @@ details[open]::details-content { block-size: auto; }
   animation: spin 650ms linear infinite; vertical-align: -0.15em;
 }
 
-/* Shimmer while content is being produced. */
+/* Placeholder while content loads. */
 @keyframes shimmer { from { background-position: -200% 0; } to { background-position: 200% 0; } }
-.shimmer {
-  background-image: linear-gradient(90deg in oklch, transparent 0%, rgb(255 255 255 / 0.18) 50%, transparent 100%);
-  background-size: 200% 100%;
-  animation: shimmer 1.1s linear infinite;
-}
 .skeleton {
   background: linear-gradient(90deg in oklch, rgb(0 0 0 / 0.05), rgb(0 0 0 / 0.09), rgb(0 0 0 / 0.05));
   background-size: 200% 100%;
@@ -143,11 +131,25 @@ details[open]::details-content { block-size: auto; }
 @keyframes chip-in { from { opacity: 0; translate: 0 6px; scale: 0.97; } to { opacity: 1; translate: 0 0; scale: 1; } }
 .chip-in { animation: chip-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 
-/* Soft pulse ring for "live" call-to-action buttons. */
-@keyframes ring { 0% { box-shadow: 0 0 0 0 color-mix(in oklch, var(--accent) 45%, transparent); } 100% { box-shadow: 0 0 0 14px transparent; } }
-.pulse-ring { animation: ring 1.8s ease-out infinite; }
-
 /* Pipeline step indicator. */
 .step-dot { width: 0.5rem; height: 0.5rem; border-radius: 999px; background: rgb(0 0 0 / 0.15); transition: background 200ms, scale 200ms; }
 .step-dot[data-state="active"] { background: var(--accent); scale: 1.4; animation: pop 600ms ease-in-out infinite; }
 .step-dot[data-state="done"] { background: oklch(0.65 0.15 155); }
+
+/* ───── Signing video ───── */
+
+/* Playing is shown by the frame, so nothing has to sit on top of the signer. */
+.sign-frame { background: var(--wall); border-radius: 1.25rem; overflow: hidden; outline: 4px solid transparent; transition: outline-color 120ms ease-out; }
+.sign-frame[data-playing="true"] { outline-color: var(--mark); }
+.sign-frame:focus-visible { outline-color: var(--accent); }
+
+.scrub { appearance: none; height: 2.75rem; background: none; cursor: pointer; min-width: 0; }
+.scrub::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: color-mix(in oklch, var(--accent) 25%, transparent); }
+.scrub::-moz-range-track { height: 6px; border-radius: 3px; background: color-mix(in oklch, var(--accent) 25%, transparent); }
+.scrub::-webkit-slider-thumb { appearance: none; width: 22px; height: 22px; margin-top: -8px; border-radius: 50%; background: var(--accent); }
+.scrub::-moz-range-thumb { width: 22px; height: 22px; border: 0; border-radius: 50%; background: var(--accent); }
+
+/* Recording: a wide band around the whole picture, easy to catch from the corner of the eye. */
+.sign-frame[data-live="true"] { outline: 12px solid var(--mark); }
+@keyframes drain { from { scale: 1 1; } to { scale: 0 1; } }
+.cue-time { transform-origin: left; animation: drain linear both; }

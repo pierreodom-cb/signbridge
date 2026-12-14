@@ -1,5 +1,6 @@
 "use client";
 
+import { buzz } from "@/lib/buzz";
 import { useEffect, useRef, useState } from "react";
 import { compactRaw, estimateView, facing, featurize, type RawFrame, type Sequence, type View } from "@/lib/engine";
 import { BACKDROPS } from "@/lib/backdrop";
@@ -202,6 +203,7 @@ export default function Recorder({ onRecorded, view = "front" }: { onRecorded: (
     setError(null);
     pipe.current?.lockBackdrop(true);
     recording.current = true;
+    buzz("go");
     setPhase("recording");
     rec.start();
     stopRef.current = () => rec.state === "recording" && rec.stop();
@@ -214,7 +216,14 @@ export default function Recorder({ onRecorded, view = "front" }: { onRecorded: (
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="relative rounded-2xl overflow-hidden bg-black aspect-[4/3]">
+      {/* Cues a signer can catch from a few steps back. They go around the picture, never on it: signs are made
+          up to the top of the head. */}
+      {stream && (
+        <p role="status" className={`rounded-lg py-2 text-center text-2xl font-bold ${phase === "recording" ? "bg-mark" : phase === "countdown" ? "bg-foreground text-white" : "bg-accent/10"}`}>
+          {{ idle: "Show your head and waist", countdown: "Get ready", recording: "Sign now", done: "Here's your take" }[phase]}
+        </p>
+      )}
+      <div className="relative sign-frame aspect-[4/3]" data-live={phase === "recording"}>
         <video ref={live} muted playsInline className={`w-full h-full object-cover -scale-x-100 ${phase === "done" ? "hidden" : ""}`} />
         <canvas ref={composite} className={`absolute inset-0 w-full h-full object-cover -scale-x-100 ${cleanBg && stream && phase !== "done" ? "" : "hidden"}`} />
         <canvas ref={overlay} className={`absolute inset-0 w-full h-full object-cover -scale-x-100 pointer-events-none ${phase === "done" ? "hidden" : ""}`} />
@@ -227,17 +236,17 @@ export default function Recorder({ onRecorded, view = "front" }: { onRecorded: (
           />
         )}
         {stream && phase !== "done" && view === "side" && (
-          <div className="chip-in absolute top-3 inset-x-3 rounded-2xl bg-black/70 text-white text-sm px-3 py-2 text-center">
+          <div className="chip-in absolute top-3 inset-x-3 rounded-xl bg-black/70 text-white text-sm px-3 py-2 text-center">
             ↻ Turn 90° so your <b>signing hand is closest to the camera</b>, then sign toward where the person would stand.
           </div>
         )}
         {preview && phase === "done" && <video src={preview} autoPlay loop muted playsInline className="w-full h-full object-cover -scale-x-100" />}
         {!stream && (
-          <button type="button" onClick={start} className="pulse-ring absolute inset-0 m-auto h-fit w-fit rounded-full bg-white px-5 py-2.5 font-medium">
-            📷 Turn on camera
+          <button type="button" onClick={start} className="absolute inset-0 m-auto h-fit min-h-12 w-fit rounded-lg bg-mark px-5 text-lg font-bold">
+            Turn on camera
           </button>
         )}
-        {stream && phase !== "done" && (
+        {stream && phase === "idle" && (
           <div className="absolute bottom-3 inset-x-3 flex flex-wrap gap-1.5">
             {issues.map((t) => (
               <span key={t} className="chip-in rounded-full bg-amber-400/90 text-black text-xs px-3 py-1 font-medium">⚠ {t}</span>
@@ -252,20 +261,20 @@ export default function Recorder({ onRecorded, view = "front" }: { onRecorded: (
           </div>
         )}
         {phase === "countdown" && (
-          <div className="absolute inset-0 grid place-items-center text-white text-8xl font-bold bg-black/30"><span key={count} className="pop">{count}</span></div>
+          <div className="absolute inset-x-0 bottom-4 text-center text-8xl font-bold text-white [text-shadow:0_0_12px_black]" aria-hidden><span key={count} className="pop inline-block">{count}</span></div>
         )}
-        {phase === "recording" && (
-          <div className="chip-in absolute top-3 left-3 flex items-center gap-2 rounded-full bg-red-600 text-white text-sm px-3 py-1">● REC · {handsSeen} hand frames</div>
-        )}
+      </div>
+      <div className="h-4 overflow-hidden rounded-lg" aria-hidden>
+        {phase === "recording" && <div className="cue-time h-full bg-mark" style={{ animationDuration: `${MAX_MS}ms` }} />}
       </div>
       {error && <p className="text-sm text-rose-700">{error}</p>}
       {stream && (
         <div className="flex flex-wrap gap-2 items-center">
           {phase === "recording" ? (
-            <button type="button" onClick={() => stopRef.current()} className="rounded-xl bg-red-600 text-white px-4 py-2">■ Stop</button>
+            <button type="button" onClick={() => stopRef.current()} className="min-h-12 rounded-lg bg-red-700 px-5 font-bold text-white">Stop</button>
           ) : (
-            <button type="button" onClick={record} disabled={phase === "countdown"} className="rounded-xl bg-black text-white px-4 py-2 disabled:opacity-50">
-              {phase === "done" ? "↺ Re-record" : "● Record (3-2-1, up to 4 s)"}
+            <button type="button" onClick={record} disabled={phase === "countdown"} className="min-h-12 rounded-lg bg-mark px-5 font-bold disabled:opacity-50">
+              {phase === "done" ? "Record again" : "Record (starts in 3 seconds)"}
             </button>
           )}
           <button
@@ -304,7 +313,7 @@ export default function Recorder({ onRecorded, view = "front" }: { onRecorded: (
           )}
           {phase === "done" && (
             <span className={`text-sm ${handsSeen >= 8 ? "text-emerald-700" : "text-amber-700"}`}>
-              {handsSeen >= 8 ? `✓ ${handsSeen} hand frames captured` : "Few hands detected: keep both hands in frame"}
+              {handsSeen >= 8 ? "✓ Your hands were clear" : "Your hands were hard to see. Keep them inside the picture."}
             </span>
           )}
           {phase === "done" && longTake && (
@@ -313,8 +322,8 @@ export default function Recorder({ onRecorded, view = "front" }: { onRecorded: (
         </div>
       )}
       {cleanBg && stream && backdrop && (
-        <p className="text-xs text-black/60">
-          🎨 {backdrop.auto ? `Auto backdrop: ${backdrop.name}, picked to stand out from your skin${backdrop.shirt ? ` and ${backdrop.shirt} top` : ""}.` : `${backdrop.name[0].toUpperCase()}${backdrop.name.slice(1)} backdrop.`}
+        <p className="text-xs text-black/65">
+          {backdrop.auto ? `Auto backdrop: ${backdrop.name}, picked to stand out from your skin${backdrop.shirt ? ` and ${backdrop.shirt} top` : ""}.` : `${backdrop.name[0].toUpperCase()}${backdrop.name.slice(1)} backdrop.`}
         </p>
       )}
       {cleanBg && stream && backdrop?.lowShirtContrast && (
@@ -323,20 +332,19 @@ export default function Recorder({ onRecorded, view = "front" }: { onRecorded: (
           A solid top in a colour that contrasts with your skin helps, which is why interpreters wear solid dark or bright colours.
         </p>
       )}
-      <div className="rounded-2xl border-2 border-accent/30 bg-accent/5 px-4 py-3 text-sm" role="note">
-        <p className="font-semibold">One sign per take, signed once and only once.</p>
-        <p className="mt-1 text-black/70">
-          Start with your hands down, sign the word one time, then drop your hands. Don&rsquo;t repeat it in the same take, and
-          don&rsquo;t sign a phrase: record each word as its own sign (for &ldquo;how are you&rdquo;, record HOW, then the next
-          word, separately). Repeating a sign changes its meaning in ASL, so a repeat teaches the camera the wrong sign.
-        </p>
-        <p className="mt-1 text-xs text-black/50">If the sign itself has a repeated movement (CHAIR&rsquo;s double tap), sign it the way you normally would.</p>
+      <div className="border-l-8 border-mark pl-4" role="note">
+        <p className="text-lg font-bold">One sign, one time.</p>
+        <p className="mt-1">Start with your hands down. Sign the word once. Put your hands down.</p>
+        <p className="mt-1 text-sm text-black/65">If the sign itself repeats, like CHAIR, sign it the way you normally do.</p>
       </div>
-      <p className="text-xs text-black/50">
-        Record each sign 3 times, as separate takes (front, side, front), a little differently each time, so the
-        camera learns your natural variation. Clean background replaces what&rsquo;s behind you with a plain backdrop that
-        contrasts with your skin and clothes, in the preview and the saved video; your tracked hands are always kept. The hand and body skeleton is what the camera learns from.
-      </p>
+      <details className="text-sm text-black/75">
+        <summary className="cursor-pointer py-2 font-semibold">Why three takes, and what the camera saves</summary>
+        <p>
+          Repeating a sign can change its meaning, so each take holds one sign. Three takes (front, side, front) show how
+          your signing naturally varies. &ldquo;Clean background&rdquo; replaces what&rsquo;s behind you with a plain color that stands
+          out from your skin and clothes, in the saved video too. The camera learns from the outline of your hands and body.
+        </p>
+      </details>
     </div>
   );
 }

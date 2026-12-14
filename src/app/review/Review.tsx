@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import AnswerButtons from "@/components/AnswerButtons";
 import { RegionSelect } from "@/components/RegionPicker";
 import { SignVideo } from "@/components/SignCard";
+import { buzz } from "@/lib/buzz";
 import { parseRegion } from "@/lib/regions";
 import { ANSWERS, dayKey, pickReviews, type Answer, type Reviewable } from "@/lib/review";
 import { savedSigner, saveSigner, sendAnswer, SIGNER_TYPES } from "@/lib/signer";
@@ -83,9 +84,9 @@ export default function Review() {
     };
   }, [ready]);
 
-  if (ready === null) return <p className="text-black/50">Loading…</p>;
+  if (ready === null) return <p className="text-black/65">Loading…</p>;
   if (!ready) return <AboutYou onSaved={() => setReady(true)} />;
-  if (!day) return err ? <p role="alert" className="text-sm text-rose-700">{err}</p> : <p className="text-black/50">Loading…</p>;
+  if (!day) return err ? <p role="alert" className="text-sm text-rose-700">{err}</p> : <p className="text-black/65">Loading…</p>;
 
   /** Moves to another sign (or the end), bringing its video back into view on a phone. */
   function show(id: string | null) {
@@ -110,9 +111,11 @@ export default function Review() {
       const next = { ...day!, done: { ...day!.done, [id]: done } };
       localStorage.setItem(DAY_KEY, JSON.stringify(next));
       setDay(next);
+      buzz("done");
       show(null);
     } catch (e) {
       setErr(`That didn't save: ${message(e)}`);
+      buzz("problem");
     } finally {
       setBusy(false);
     }
@@ -125,13 +128,13 @@ export default function Review() {
   return (
     <div className="flex flex-col gap-6">
       {current ? (
-        <section key={current.id} ref={card} tabIndex={-1} className="step-next scroll-mt-28 overflow-hidden outline-none rounded-2xl border border-black/10 bg-surface shadow-sm" aria-label={`Sign for ${word(current)}`}>
+        <section key={current.id} ref={card} tabIndex={-1} className="scroll-mt-20 outline-none" aria-label={`Sign for ${word(current)}`}>
           <SignVideo sign={current} />
-          <div className="flex flex-col gap-4 p-5">
+          <div className="mt-5 flex flex-col gap-4">
             <div>
-              <p className="text-sm text-black/60">Sign {items.indexOf(current) + 1} of {items.length}</p>
-              <h2 className="mt-1 text-2xl font-semibold tracking-tight">Is this a sign for &ldquo;{word(current)}&rdquo;?</h2>
-              <p className="mt-1 text-sm text-black/60">
+              <p className="text-sm text-black/65">Sign {items.indexOf(current) + 1} of {items.length}</p>
+              <h2 className="mt-1 text-3xl font-bold">Is this a sign for &ldquo;{word(current)}&rdquo;?</h2>
+              <p className="mt-1 text-sm text-black/65">
                 {[
                   current.contributor_name && `Signed by ${current.contributor_name}`,
                   parseRegion(current.region) && `learned in ${parseRegion(current.region)}`,
@@ -143,11 +146,11 @@ export default function Review() {
             <AnswerButtons answer={day.done[current.id] === "skip" ? null : ((day.done[current.id] as Answer) ?? null)} busy={busy} onAnswer={(a, note) => finish(current.id, a, note)} />
             {current.id === changing ? (
               // An answer that's already sent can be changed, not skipped.
-              <button type="button" disabled={busy} onClick={() => show(null)} className="hit self-start text-sm text-black/60 underline disabled:opacity-50">
+              <button type="button" disabled={busy} onClick={() => show(null)} className="hit self-start text-sm text-black/65 underline disabled:opacity-50">
                 Leave it as it was
               </button>
             ) : (
-              <button type="button" disabled={busy} onClick={() => finish(current.id, "skip")} className="hit self-start text-sm text-black/60 underline disabled:opacity-50">
+              <button type="button" disabled={busy} onClick={() => finish(current.id, "skip")} className="hit self-start text-sm text-black/65 underline disabled:opacity-50">
                 I don&rsquo;t know this sign, skip it
               </button>
             )}
@@ -155,32 +158,32 @@ export default function Review() {
           </div>
         </section>
       ) : (
-        <section ref={card} tabIndex={-1} className="enter scroll-mt-28 rounded-2xl border border-black/10 bg-surface p-6 outline-none" role="status">
+        <section ref={card} tabIndex={-1} className="scroll-mt-20 border-l-8 border-mark pl-5 outline-none" role="status">
           <h2 className="text-xl font-semibold">{items.length ? "That's today's review. Thank you." : "Nothing to review right now."}</h2>
-          <p className="mt-1 text-black/60">
+          <p className="mt-1 text-black/65">
             {items.length
-              ? "Your answers count toward which signs are verified. There may be more tomorrow."
-              : "Every sign here is verified, is yours, or already has your answer. You can add a sign instead."}
+              ? "Three is enough for one day. Your answers help decide which signs are approved."
+              : "Every sign is approved, is yours, or already has your answer. You can show one of your own."}
           </p>
-          <Link href="/contribute" className="btn mt-4 inline-block rounded-full bg-accent px-5 py-2.5 text-white">Record a sign</Link>
+          <Link href="/contribute" className="mt-4 inline-flex min-h-12 items-center rounded-lg bg-accent px-5 font-bold text-white">Show a sign</Link>
         </section>
       )}
 
       {answered.length > 0 && (
         <section aria-label="Your answers today">
           <h2 className="text-sm font-medium text-black/70">Your answers today</h2>
-          <ul className="mt-2 divide-y divide-black/5 rounded-2xl border border-black/10 bg-surface px-4">
+          <ul className="mt-2 divide-y divide-black/5 border-y border-black/10">
             {answered.map((s) => {
               const done = day.done[s.id];
               return (
                 <li key={s.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-3 text-sm">
                   <span className="font-medium">{word(s)}</span>
-                  <span className="text-black/60">{done === "skip" ? "Skipped" : ANSWERS.find((a) => a.id === done)!.label}</span>
+                  <span className="text-black/65">{done === "skip" ? "Skipped" : ANSWERS.find((a) => a.id === done)!.label}</span>
                   <span className="ml-auto flex gap-4">
                     {(done === "valid" || done === "wrong") && s.concepts && (
                       <Link href={`/contribute?concept=${s.concepts.slug}`} className="hit text-accent underline">Record your version</Link>
                     )}
-                    <button type="button" disabled={busy} onClick={() => show(s.id)} className="hit text-black/60 underline">Change</button>
+                    <button type="button" disabled={busy} onClick={() => show(s.id)} className="hit text-black/65 underline">Change</button>
                   </span>
                 </li>
               );
@@ -198,11 +201,11 @@ function AboutYou({ onSaved }: { onSaved: () => void }) {
   const [region, setRegion] = useState<string | null>(() => savedSigner().region);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const input = "mt-1 w-full rounded-xl border border-black/15 bg-white px-3 py-2.5 font-normal";
+  const input = "mt-1 min-h-11 w-full rounded-lg border-2 border-accent/30 bg-surface px-3 font-normal";
 
   return (
     <form
-      className="flex flex-col gap-4 rounded-2xl border border-black/10 bg-surface p-5"
+      className="flex flex-col gap-4"
       onSubmit={async (e) => {
         e.preventDefault();
         setBusy(true);
@@ -226,14 +229,14 @@ function AboutYou({ onSaved }: { onSaved: () => void }) {
         </select>
       </label>
       <label className="text-sm font-medium">
-        Where you learned to sign <span className="font-normal text-black/50">(optional)</span>
+        Where you learned to sign <span className="font-normal text-black/65">(optional)</span>
         <RegionSelect value={region} onChange={setRegion} empty="Choose a state or province" elsewhere className={input} />
       </label>
-      <p className="text-sm text-black/60">
+      <p className="text-sm text-black/65">
         This stays private when you review. Deaf and hard-of-hearing signers&rsquo; answers count double, and you&rsquo;ll see signs from
         your region first.
       </p>
-      <button disabled={busy} className="min-h-11 self-start rounded-full bg-accent px-5 font-medium text-white disabled:opacity-50">
+      <button disabled={busy} className="min-h-11 self-start rounded-lg bg-accent px-5 font-bold text-white disabled:opacity-50">
         {busy ? "Saving…" : "Start reviewing"}
       </button>
       {err && <p role="alert" className="text-sm text-rose-700">{err}</p>}

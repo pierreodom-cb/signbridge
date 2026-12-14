@@ -31,7 +31,7 @@ export default function AnswerButtons({ answer, busy, onAnswer, compact = false 
                 setObjecting(false);
                 onAnswer(a.id, "");
               }}
-              className={`min-h-11 rounded-xl border transition-colors disabled:opacity-50 ${compact ? "px-3 text-sm" : "px-4 py-3 font-medium"} ${on ? a.tone : "border-black/15 bg-white hover:bg-black/5"}`}
+              className={`min-h-11 rounded-lg border-2 font-semibold disabled:opacity-50 ${compact ? "px-3 text-sm" : "px-4 py-3"} ${on ? a.tone : "border-accent/30 bg-surface hover:border-accent"}`}
             >
               {a.label}
             </button>
@@ -40,14 +40,14 @@ export default function AnswerButtons({ answer, busy, onAnswer, compact = false 
       </div>
       {objecting && (
         <form
-          className="enter flex flex-col gap-2 rounded-xl border border-black/10 p-3 text-sm"
+          className="enter flex flex-col gap-2 rounded-lg border border-black/10 p-3 text-sm"
           onSubmit={(e) => {
             e.preventDefault();
             setObjecting(false);
             onAnswer("wrong", note);
           }}
         >
-          <label htmlFor={noteId} className="font-medium">What&rsquo;s not right? <span className="font-normal text-black/50">(optional)</span></label>
+          <label htmlFor={noteId} className="font-medium">What&rsquo;s not right? <span className="font-normal text-black/65">(optional)</span></label>
           <textarea
             id={noteId}
             value={note}
@@ -56,14 +56,14 @@ export default function AnswerButtons({ answer, busy, onAnswer, compact = false 
             maxLength={NOTE_MAX}
             autoFocus
             placeholder="e.g. The palm should face in. This looks like a different sign."
-            className="rounded-xl border border-black/15 bg-white px-3 py-2 w-full"
+            className="rounded-lg border border-black/15 bg-white px-3 py-2 w-full"
           />
-          <p className="text-xs text-black/60">Only the person who recorded this sign and the SignBridge team can read your note. The signer isn&rsquo;t told who wrote it.</p>
+          <p className="text-xs text-black/65">Only the person who recorded this sign and the SignBridge team can read your note. The signer isn&rsquo;t told who wrote it.</p>
           <div className="flex gap-2">
-            <button disabled={busy} className="min-h-11 rounded-xl bg-accent px-4 font-medium text-white disabled:opacity-50">
+            <button disabled={busy} className="min-h-11 rounded-lg bg-accent px-4 font-medium text-white disabled:opacity-50">
               {note.trim() ? "Send with note" : "Send without a note"}
             </button>
-            <button type="button" onClick={() => setObjecting(false)} className="min-h-11 rounded-xl px-3 text-black/70 hover:bg-black/5">Cancel</button>
+            <button type="button" onClick={() => setObjecting(false)} className="min-h-11 rounded-lg px-3 text-black/70 hover:bg-black/5">Cancel</button>
           </div>
         </form>
       )}

@@ -33,7 +33,7 @@ export default function RegionPicker({ region, guessed, choose, label, hint }: {
     <div className="text-sm flex flex-wrap items-center gap-x-2 gap-y-1">
       <span className="text-black/70">{label}</span>
       <RegionSelect value={region} onChange={choose} empty="Any region" label={label} className="rounded-xl border border-black/15 bg-white px-2 py-1.5 max-w-52" />
-      {guessed ? <span className="text-xs text-black/50">Guessed from your location. Change it if that&rsquo;s not right.</span> : hint && <span className="text-xs text-black/50">{hint}</span>}
+      {guessed ? <span className="text-xs text-black/65">Guessed from your location. Change it if that&rsquo;s not right.</span> : hint && <span className="text-xs text-black/65">{hint}</span>}
     </div>
   );
 }
