@@ -1,7 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { ensureUser, signVideoSrc, supabase, type Sign, type SignLanguage } from "@/lib/supabase";
+import AnswerButtons from "@/components/AnswerButtons";
+import { parseRegion } from "@/lib/regions";
+import { ANSWERS, type Answer } from "@/lib/review";
+import { loadTallies, savedSigner, saveSigner, sendAnswer, type Tally } from "@/lib/signer";
+import { signVideoSrc, supabase, type Sign, type SignLanguage } from "@/lib/supabase";
 
 const STATUS_STYLE: Record<Sign["status"], string> = {
   verified: "bg-emerald-100 text-emerald-800",
@@ -39,34 +43,31 @@ export function SignVideo({ sign, className = "" }: { sign: Sign; className?: st
   );
 }
 
-export default function SignCard({ sign, language }: { sign: Sign; language?: SignLanguage }) {
-  const [score, setScore] = useState(sign.score);
+export default function SignCard({ sign, language, tally }: { sign: Sign; language?: SignLanguage; tally?: Tally }) {
   const [status, setStatus] = useState(sign.status);
+  const [counts, setCounts] = useState<Tally | undefined>();
   const [busy, setBusy] = useState(false);
-  const [voted, setVoted] = useState<1 | -1 | 0>(0);
+  const [answer, setAnswer] = useState<Answer | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const shown = counts ?? tally;
 
-  async function vote(value: 1 | -1) {
+  async function reply(a: Answer, note: string) {
     setBusy(true);
     setErr(null);
-    // Optimistic: respond instantly (Doherty threshold), reconcile with the server after.
-    setScore((s) => s + value);
-    setVoted(value);
     try {
-      const user = await ensureUser();
-      const { error } = await supabase
-        .from("sign_votes")
-        .upsert({ sign_id: sign.id, user_id: user.id, value }, { onConflict: "sign_id,user_id" });
-      if (error) throw error;
-      const { data } = await supabase.from("signs").select("score,status").eq("id", sign.id).single();
-      if (data) {
-        setScore(data.score);
-        setStatus(data.status);
-      }
+      const me = savedSigner();
+      // Answers are weighted by who gives them, so make sure that's saved first.
+      if (me.type !== null) await saveSigner(me.type, me.region);
+      await sendAnswer(sign.id, a, note);
+      setAnswer(a);
+      const [{ data }, fresh] = await Promise.all([
+        supabase.from("signs").select("status").eq("id", sign.id).single(),
+        loadTallies([sign.id]),
+      ]);
+      if (data) setStatus(data.status);
+      setCounts(fresh[sign.id]);
     } catch (e) {
-      setScore((s) => s - value);
-      setVoted(0);
-      setErr(e instanceof Error ? e.message : String(e));
+      setErr(`That didn't save: ${(e as { message?: string })?.message ?? e}`);
     } finally {
       setBusy(false);
     }
@@ -83,6 +84,9 @@ export default function SignCard({ sign, language }: { sign: Sign; language?: Si
             </span>
           )}
           <StatusBadge status={status} />
+          {parseRegion(sign.region) && (
+            <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-sky-100 text-sky-900">📍 {parseRegion(sign.region)}</span>
+          )}
           {sign.is_deaf_contributor && (
             <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-violet-100 text-violet-800">
               Deaf contributor
@@ -97,14 +101,11 @@ export default function SignCard({ sign, language }: { sign: Sign; language?: Si
           {sign.movement && (<><dt className="font-medium">Movement</dt><dd>{sign.movement}</dd></>)}
         </dl>
         {sign.notes && <p className="text-sm text-black/70">{sign.notes}</p>}
-        <div className="mt-auto pt-2 flex items-center gap-2 text-sm">
-          <button disabled={busy} onClick={() => vote(1)} className={`hit min-h-11 px-3 rounded-xl border transition-colors disabled:opacity-50 ${voted === 1 ? "bg-emerald-100 border-emerald-300 text-emerald-900" : "border-black/10 hover:bg-emerald-50"}`} aria-pressed={voted === 1} aria-label="Vote this sign correct">
-            ✓ Correct
-          </button>
-          <button disabled={busy} onClick={() => vote(-1)} className={`hit min-h-11 px-3 rounded-xl border transition-colors disabled:opacity-50 ${voted === -1 ? "bg-rose-100 border-rose-300 text-rose-900" : "border-black/10 hover:bg-rose-50"}`} aria-pressed={voted === -1} aria-label="Vote this sign wrong">
-            ✗ Wrong
-          </button>
-          <span key={score} className="pop ml-auto font-mono text-black/60" title="Community score">{score > 0 ? `+${score}` : score}</span>
+        <div className="mt-auto pt-2 flex flex-col gap-2">
+          {shown && (
+            <p className="text-xs text-black/60">{ANSWERS.filter((a) => shown[a.id] > 0).map((a) => `${shown[a.id]} ${a.short}`).join(" · ")}</p>
+          )}
+          <AnswerButtons compact answer={answer} busy={busy} onAnswer={reply} />
         </div>
         {err && <p key={err} className="shake text-xs text-rose-700">{err}</p>}
         <p className="text-[11px] text-black/40">

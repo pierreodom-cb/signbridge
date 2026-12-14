@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import {
   applyContrasts,
+  applyRegion,
   ASPECT_TEXT,
   buildModel,
   classify,
@@ -21,8 +22,11 @@ import {
   type RawFrame,
   type Template,
 } from "@/lib/engine";
+import RegionPicker from "@/components/RegionPicker";
+import { nearness } from "@/lib/regions";
 import { ensureUser, isConfigured, supabase } from "@/lib/supabase";
 import { contrasts, loadAslTemplates, personalTemplates, saveContrast, savePersonal, type Item } from "@/lib/templates";
+import { useRegion } from "@/lib/useRegion";
 import { cameraAllowed, keepCameraAlive, openCamera, QUALITY_TEXT, resetVision, VisionPipeline, type Quality } from "@/lib/vision";
 
 type Word = {
@@ -104,6 +108,9 @@ export default function CameraPage() {
   const modelRef = useRef(model);
   const tolRef = useRef(tolerance);
   const speakRef = useRef(autoSpeak);
+  const { region, guessed, choose: chooseRegion } = useRegion();
+  const regionRef = useRef(region);
+  regionRef.current = region;
   modelRef.current = model;
   tolRef.current = tolerance;
   speakRef.current = autoSpeak;
@@ -174,7 +181,9 @@ export default function CameraPage() {
           const tags = nmm.end();
           if (buf.length >= MIN_FRAMES && travel >= MIN_TRAVEL && modelRef.current.templates.length) {
             const f = features(buf);
-            const cands = applyContrasts(modelRef.current, f, classify(modelRef.current, f, 5), contrastRef.current);
+            const ranked = applyContrasts(modelRef.current, f, classify(modelRef.current, f, 5), contrastRef.current);
+            // Still too close to call: prefer the form used where the signer is from.
+            const cands = applyRegion(modelRef.current, ranked, (r) => nearness(r, regionRef.current));
             const ok = decide(cands, tolRef.current);
             if (finished) {
               utt++;
@@ -490,6 +499,8 @@ export default function CameraPage() {
         </label>
       </div>
 
+      <RegionPicker region={region} guessed={guessed} choose={chooseRegion} label="The signer is from" hint="Only used when two signs are too close to call." />
+
       <div className="flex flex-wrap gap-2 text-sm">
         <Toggle on={cleanBg} set={setCleanBg} label="Clean background" hint="removes people and clutter behind the signer" />
         <Toggle on={faceOn} set={setFaceOn} label="Facial grammar" hint="brows and head shakes mark questions and negation" />
@@ -521,6 +532,7 @@ export default function CameraPage() {
                     {w.corrected && <span className="text-[10px] text-emerald-700"> ✓ you</span>}
                     {!w.confident && !w.corrected && <span className="text-[10px] text-amber-700"> guess</span>}
                     {w.cands[w.chosen].resolvedBy && !w.corrected && <span className="block text-[10px] text-black/50">told apart by {ASPECT_TEXT[w.cands[w.chosen].resolvedBy!]}</span>}
+                    {w.cands[w.chosen].byRegion && !w.corrected && <span className="block text-[10px] text-black/50">📍 close call, picked by region</span>}
                   </>
                 ) : (
                   <>? <span className="text-[10px]">tap to pick</span></>

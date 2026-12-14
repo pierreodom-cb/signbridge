@@ -3,8 +3,12 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { RegionSelect } from "@/components/RegionPicker";
 import type { View } from "@/lib/engine";
+import { parseRegion } from "@/lib/regions";
+import { SIGNER_TYPES } from "@/lib/signer";
 import { ASL, BUCKET, ensureUser, isConfigured, supabase, type Concept } from "@/lib/supabase";
+import { LEARNED_KEY } from "@/lib/useRegion";
 import MyTakes from "./MyTakes";
 import Recorder, { LONG_TAKE_MS, type Recording } from "./Recorder";
 
@@ -15,14 +19,6 @@ const looksLikePhrase = (s: string) => /[?.!,;:]/.test(s.trim()) || s.trim().spl
 
 const slugify = (s: string) => s.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
-const SIGNER_TYPES = [
-  ["deaf", "Deaf"],
-  ["hard_of_hearing", "Hard of hearing"],
-  ["coda", "CODA (child of Deaf adults)"],
-  ["interpreter", "Interpreter"],
-  ["fluent_hearing", "Fluent hearing signer"],
-  ["learner", "Learning ASL"],
-] as const;
 const TAKES_GOAL = 3;
 /** Take 1 facing the camera, take 2 turned 90° (handshape depth, distance from the body), take 3 facing again. */
 const VIEW_PLAN: View[] = ["front", "side", "front"];
@@ -41,7 +37,8 @@ export default function ContributeForm() {
   const [notes, setNotes] = useState("");
   const [name, setName] = useState("");
   const [signerType, setSignerType] = useState("");
-  const [region, setRegion] = useState("");
+  const [region, setRegion] = useState<string | null>(null);
+  const [regionAsked, setRegionAsked] = useState(false);
   const [consentTraining, setConsentTraining] = useState(true);
   const [recording, setRecording] = useState<Recording | null>(null);
   const [status, setStatus] = useState<string | null>(null);
@@ -78,7 +75,7 @@ export default function ContributeForm() {
     const n = localStorage.getItem("signbridge:name");
     if (n) setName(n);
     setSignerType(localStorage.getItem("signbridge:signerType") ?? (localStorage.getItem("signbridge:deaf") === "1" ? "deaf" : ""));
-    setRegion(localStorage.getItem("signbridge:region") ?? "");
+    setRegion(parseRegion(localStorage.getItem(LEARNED_KEY)));
     setConsentTraining(localStorage.getItem("signbridge:consentTraining") !== "0");
   }, [params]);
 
@@ -89,6 +86,10 @@ export default function ContributeForm() {
     if (!conceptText.trim()) return fail("Pick or type a meaning.");
     if (looksLikePhrase(conceptText) && warnOnce("phrase", `“${conceptText.trim()}” looks like a phrase. SignBridge learns one sign per take: record each word as its own sign. If this really is a single sign, press Publish again.`)) return;
     if (recording.handsMs > LONG_TAKE_MS && warnOnce("long", `Your hands were signing for ${(recording.handsMs / 1000).toFixed(1)} s, which is long for one sign. Sign the word once and re-record, or press Publish again to keep this take.`)) return;
+    if (!region && !regionAsked) {
+      setRegionAsked(true);
+      return fail("Where did you learn to sign? Pick your state or province under “About you”, so people from there see your version first. Or press Publish again to leave it blank.");
+    }
     const detected = recording.detectedView;
     if (detected && detected !== "angled" && detected !== plannedView && warnOnce("view",
         plannedView === "side"
@@ -157,7 +158,6 @@ export default function ContributeForm() {
       if (view === "front" && !frontTake[g] && inserted) setFrontTake((m) => ({ ...m, [g]: inserted.id }));
       localStorage.setItem("signbridge:name", name);
       localStorage.setItem("signbridge:signerType", signerType);
-      localStorage.setItem("signbridge:region", region);
       localStorage.setItem("signbridge:consentTraining", consentTraining ? "1" : "0");
       setSaved((s) => [g, ...s]);
       setRecording(null);
@@ -230,8 +230,8 @@ export default function ContributeForm() {
           <input value={gloss} onChange={(e) => setGloss(e.target.value)} className={`${input} font-mono uppercase`} placeholder="THANK-YOU" maxLength={60} />
         </label>
         <label className="text-sm font-medium">
-          Regional variant <span className="text-black/40 font-normal">(optional)</span>
-          <input value={variant} onChange={(e) => setVariant(e.target.value)} className={input} placeholder="e.g. Texas, Black ASL, Southern" maxLength={80} />
+          Version <span className="text-black/40 font-normal">(optional, if there&rsquo;s more than one way to sign it)</span>
+          <input value={variant} onChange={(e) => setVariant(e.target.value)} className={input} placeholder="e.g. Black ASL, older sign" maxLength={80} />
         </label>
         <div className="grid grid-cols-3 gap-3">
           <label className="text-sm font-medium">Handshape<input value={handshape} onChange={(e) => setHandshape(e.target.value)} className={input} placeholder="flat B" maxLength={80} /></label>
@@ -243,7 +243,7 @@ export default function ContributeForm() {
           <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} className={input} maxLength={500} />
         </label>
         <fieldset className="grid grid-cols-2 gap-3 items-end rounded-2xl border border-black/10 p-3">
-          <legend className="px-1 text-xs text-black/50">About you (private, kept on your profile)</legend>
+          <legend className="px-1 text-xs text-black/50">About you</legend>
           <label className="text-sm font-medium">
             Your name <span className="text-black/40 font-normal">(credit)</span>
             <input value={name} onChange={(e) => setName(e.target.value)} className={input} maxLength={60} />
@@ -256,13 +256,17 @@ export default function ContributeForm() {
             </select>
           </label>
           <label className="text-sm font-medium">
-            Where you learned to sign <span className="text-black/40 font-normal">(region)</span>
-            <input value={region} onChange={(e) => setRegion(e.target.value)} className={input} placeholder="Austin, TX" maxLength={80} />
+            Where you learned to sign
+            <RegionSelect value={region} onChange={(r) => { setRegion(r); localStorage.setItem(LEARNED_KEY, r ?? ""); }} empty="Choose a state or province" elsewhere className={input} />
           </label>
           <label className="text-sm flex items-start gap-2 pb-2">
             <input type="checkbox" checked={consentTraining} onChange={(e) => setConsentTraining(e.target.checked)} className="w-4 h-4 mt-0.5" />
             <span>Use my takes to teach SignBridge&rsquo;s camera <span className="block text-xs text-black/50">You can withdraw them any time.</span></span>
           </label>
+          <p className="col-span-2 text-xs text-black/50">
+            Shown with your signs: your name, where you learned to sign, and whether you&rsquo;re Deaf or hard of hearing. Any other
+            answer to &ldquo;I am&rdquo; stays private.
+          </p>
           <p className="col-span-2 text-xs text-black/50">Deaf and hard-of-hearing signers&rsquo; approvals count double when verifying signs, and every verified sign needs at least one.</p>
         </fieldset>
         <button disabled={busy || !recording} className={`rounded-xl bg-accent text-white py-3.5 font-medium disabled:opacity-50 mt-2 shadow-sm shadow-accent/30 ${busy ? "shimmer" : ""}`}>

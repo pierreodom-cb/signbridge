@@ -8,6 +8,7 @@ const LINKS = [
   { href: "/camera", label: "ASL → English" },
   { href: "/decipher", label: "Decipher" },
   { href: "/coverage", label: "Dictionary" },
+  { href: "/review", label: "Review signs" },
   { href: "/learned", label: "How it learns" },
   { href: "/learn", label: "Deaf culture" },
 ];
@@ -20,7 +21,7 @@ export default function Nav() {
         <span aria-hidden className="text-2xl inline-block transition-transform duration-200 group-hover:rotate-12">🤟</span>
         SignBridge
       </Link>
-      <div className="flex gap-1 text-sm w-full sm:w-auto sm:ml-auto items-center overflow-x-auto whitespace-nowrap fade-edges sm:[mask-image:none] py-1">
+      <div className="flex gap-1 text-sm w-full sm:w-auto sm:ml-auto items-center overflow-x-auto whitespace-nowrap fade-edges xl:[mask-image:none]! py-1">
         {LINKS.map((l) => {
           const active = l.href === "/" ? path === "/" : path.startsWith(l.href);
           return (

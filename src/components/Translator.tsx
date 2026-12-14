@@ -1,14 +1,18 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ASL, signVideoSrc, supabase, type Concept, type Sign } from "@/lib/supabase";
 import { useLanguages } from "@/lib/useLanguages";
 import { StatusBadge } from "./SignCard";
 import { toAslGloss } from "@/lib/asl";
+import { bestPerRegion, nearness, parseRegion } from "@/lib/regions";
+import { useRegion } from "@/lib/useRegion";
+import RegionPicker from "./RegionPicker";
 
 type Token =
-  | { kind: "concept"; text: string; concept: Concept; sign: Sign | null }
+  /** `options`: the best take from each region, the one to show first. */
+  | { kind: "concept"; text: string; concept: Concept; sign: Sign | null; options: Sign[] }
   | { kind: "unknown"; text: string };
 
 const MAX_N = 4;
@@ -35,14 +39,25 @@ function ngrams(words: string[]) {
   return [...out];
 }
 
-// Verified first; for showing a sign, a front take beats a side (90°) take.
-const rank = (s: Sign) => (s.status === "verified" ? 1000 : s.status === "disputed" ? -1000 : 0) + (s.view === "side" ? -100 : 0) + s.score;
+const regionName = (s: Sign) => parseRegion(s.region) ?? "Region not given";
 
 export default function Translator() {
   const { languages } = useLanguages();
   const [text, setText] = useState("Hello, my name is ... thank you");
   const target = ASL;
-  const [tokens, setTokens] = useState<Token[] | null>(null);
+  const { region, guessed, choose } = useRegion();
+  const [matches, setMatches] = useState<{ text: string; concept?: Concept; signs: Sign[] }[] | null>(null);
+  const [picks, setPicks] = useState<Record<number, string>>({}); // concept id → the version picked by hand
+  // Re-ranked on the spot when the region changes.
+  const tokens = useMemo<Token[] | null>(
+    () =>
+      matches?.map((m) => {
+        if (!m.concept) return { kind: "unknown", text: m.text };
+        const options = bestPerRegion(m.signs, region);
+        return { kind: "concept", text: m.text, concept: m.concept, options, sign: options.find((s) => s.id === picks[m.concept!.id]) ?? options[0] ?? null };
+      }) ?? null,
+    [matches, region, picks],
+  );
   const [loading, setLoading] = useState(false);
   const [phase, setPhase] = useState<Phase>("idle");
   const [run, setRun] = useState(0);
@@ -92,18 +107,8 @@ export default function Translator() {
     const { data: signs } = ids.length
       ? await supabase.from("signs").select("*").in("concept_id", ids).eq("language_code", target)
       : { data: [] as Sign[] };
-    const best = new Map<number, Sign>();
-    for (const s of (signs ?? []) as Sign[]) {
-      const cur = best.get(s.concept_id);
-      if (!cur || rank(s) > rank(cur)) best.set(s.concept_id, s);
-    }
-    setTokens(
-      matched.map((m) =>
-        m.concept
-          ? { kind: "concept", text: m.text, concept: m.concept, sign: best.get(m.concept.id) ?? null }
-          : { kind: "unknown", text: m.text },
-      ),
-    );
+    setMatches(matched.map((m) => ({ ...m, signs: ((signs ?? []) as Sign[]).filter((s) => s.concept_id === m.concept?.id) })));
+    setPicks({});
     setPlaying(0);
     setDir("next");
     setRun((r) => r + 1);
@@ -143,6 +148,14 @@ export default function Translator() {
             {loading ? (<><span className="spinner mr-2" aria-hidden />Translating…</>) : "Translate →"}
           </button>
         </div>
+
+        <RegionPicker
+          region={region}
+          guessed={guessed}
+          choose={(r) => { choose(r); setPicks({}); }}
+          label="Show signs first from"
+          hint="Signs can differ from place to place."
+        />
 
         <ol className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-black/55" aria-label="Translation steps" aria-live="polite">
           {STEPS.map((s, i) => {
@@ -215,6 +228,19 @@ export default function Translator() {
         {loading && <div className="absolute inset-0 z-10 shimmer pointer-events-none" aria-hidden />}
         {current?.sign ? (
           <>
+            <div className="absolute top-3 inset-x-3 z-10 flex gap-1.5 overflow-x-auto whitespace-nowrap" role="group" aria-label={`Versions of ${current.sign.gloss} by region`}>
+              {current.options.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  aria-pressed={s.id === current.sign!.id}
+                  onClick={() => setPicks((p) => ({ ...p, [current.concept.id]: s.id }))}
+                  className={`hit shrink-0 rounded-full px-3 py-1 text-xs ${s.id === current.sign!.id ? "bg-white text-black font-medium" : "bg-black/60 text-white hover:bg-black/75"}`}
+                >
+                  {nearness(s.region, region) === 2 && "📍 "}{regionName(s)}
+                </button>
+              ))}
+            </div>
             <video
               ref={videoRef}
               key={current.sign.id}

@@ -3,10 +3,12 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { buildModel, SPLIT, type Template } from "@/lib/engine";
+import { parseRegion } from "@/lib/regions";
 import { isConfigured, supabase } from "@/lib/supabase";
 import { loadAslTemplates, type Item } from "@/lib/templates";
 
 const SIGNER_GOAL = 5;
+const regionsOf = (ts: Template<Item>[]) => [...new Set(ts.map((t) => parseRegion(t.region)).filter(Boolean))];
 
 export default function LearnedPage() {
   const [templates, setTemplates] = useState<Template<Item>[] | null>(null);
@@ -99,6 +101,7 @@ export default function LearnedPage() {
                         {v.view === "side" ? "↻ side · " : ""}
                         {vs.length > 1 ? `Form ${i + 1}` : "1 form"} · {v.members.length} take{v.members.length > 1 ? "s" : ""} · {v.signers} signer{v.signers > 1 ? "s" : ""}
                         {v.verified ? " · ✓" : ""}
+                        {regionsOf(v.members).map((r) => ` · 📍 ${r}`).join("")}
                       </span>
                     ))}
                   </div>

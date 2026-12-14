@@ -1,14 +1,19 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { ANSWERS } from "@/lib/review";
+import { loadTallies, type Tally } from "@/lib/signer";
 import { BUCKET, supabase } from "@/lib/supabase";
 
 type Take = { id: string; gloss: string; view: string | null; status: string; consent_training: boolean; video_path: string | null; created_at: string };
+type Note = { sign_id: string; note: string };
 
 /** The signer's own takes on this device: withdraw them from training, or delete them. */
 export default function MyTakes({ refresh }: { refresh: number }) {
   const [uid, setUid] = useState<string | null>(null);
   const [takes, setTakes] = useState<Take[] | null>(null);
+  const [tallies, setTallies] = useState<Record<string, Tally>>({});
+  const [notes, setNotes] = useState<Note[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
 
@@ -26,7 +31,14 @@ export default function MyTakes({ refresh }: { refresh: number }) {
         .select("id, gloss, view, status, consent_training, video_path, created_at")
         .eq("contributor_id", id)
         .order("created_at", { ascending: false });
-      if (live) setTakes((rows ?? []) as Take[]);
+      if (!live) return;
+      setTakes((rows ?? []) as Take[]);
+      if (!rows?.length) return;
+      // What reviewers said: totals, and notes that only this signer can read.
+      const [t, n] = await Promise.all([loadTallies(rows.map((r) => r.id)), supabase.rpc("my_sign_notes")]);
+      if (!live) return;
+      setTallies(t);
+      setNotes((n.data ?? []) as Note[]);
     })();
     return () => {
       live = false;
@@ -74,7 +86,7 @@ export default function MyTakes({ refresh }: { refresh: number }) {
       </div>
       <ul className="mt-2 flex flex-col divide-y divide-black/5">
         {takes.map((t) => (
-          <li key={t.id} className="flex items-center gap-2 py-1.5">
+          <li key={t.id} className="flex flex-wrap items-center gap-x-2 py-1.5">
             <span className="font-mono uppercase">{t.gloss}</span>
             <span className="text-xs text-black/50">
               {t.view === "side" ? "side" : "front"} · {t.status}
@@ -82,6 +94,14 @@ export default function MyTakes({ refresh }: { refresh: number }) {
             <button type="button" onClick={() => remove(t)} disabled={busy === t.id} className="ml-auto text-xs text-rose-700 underline disabled:opacity-50">
               Delete
             </button>
+            {tallies[t.id] && (
+              <p className="w-full text-xs text-black/60">
+                {ANSWERS.filter((a) => tallies[t.id][a.id] > 0).map((a) => `${tallies[t.id][a.id]} ${a.short}`).join(" · ")}
+              </p>
+            )}
+            {notes.filter((n) => n.sign_id === t.id).map((n, i) => (
+              <p key={i} className="mt-1 w-full whitespace-pre-line break-words rounded-lg bg-black/5 px-3 py-2">&ldquo;{n.note}&rdquo;</p>
+            ))}
           </li>
         ))}
       </ul>

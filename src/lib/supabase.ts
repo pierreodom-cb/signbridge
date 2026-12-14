@@ -56,6 +56,8 @@ export type Sign = {
   status: "pending" | "verified" | "disputed";
   /** Camera angle of the take: front, or turned 90° (side). */
   view?: "front" | "side";
+  /** Where the signer learned to sign (state or province). */
+  region?: string | null;
   created_at: string;
 };
 

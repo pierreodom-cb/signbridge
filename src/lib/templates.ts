@@ -9,7 +9,7 @@ export type Item = { id: string; gloss: string; english: string; conceptId: numb
 export async function loadAslTemplates(): Promise<Template<Item>[]> {
   const { data, error } = await supabase
     .from("signs")
-    .select("id, gloss, concept_id, contributor_id, status, view, landmarks, raw_landmarks, concepts(english)")
+    .select("id, gloss, concept_id, contributor_id, status, view, region, landmarks, raw_landmarks, concepts(english)")
     .eq("language_code", ASL)
     .not("landmarks", "is", null)
     .eq("consent_training", true)
@@ -24,6 +24,7 @@ export async function loadAslTemplates(): Promise<Template<Item>[]> {
         signer: s.contributor_id,
         verified: s.status === "verified",
         view: s.view ?? "front",
+        region: s.region,
         raw: s.raw_landmarks,
         legacy: s.raw_landmarks ? null : s.landmarks,
       }),

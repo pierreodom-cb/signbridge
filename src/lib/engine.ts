@@ -444,6 +444,8 @@ export type Template<T> = {
   verified: boolean;
   personal?: boolean;
   view?: View;
+  /** Where the signer learned to sign (state or province). */
+  region?: string | null;
   raw: RawFrame[] | null;
   feats: Features;
   /** Cropped views of the take (without the hands rising / lowering), matched against live clips. */
@@ -473,6 +475,7 @@ export function makeTemplate<T>(t: {
   verified: boolean;
   personal?: boolean;
   view?: View;
+  region?: string | null;
   raw?: RawFrame[] | null;
   legacy?: number[][] | null;
 }): Template<T> | null {
@@ -626,6 +629,8 @@ export type Candidate<T> = {
   view: View;
   /** Set when a learned contrast picked this one over a sign it's often confused with. */
   resolvedBy?: Aspect;
+  /** Set when a close call went to this sign because it's the form used in the signer's region. */
+  byRegion?: boolean;
 };
 
 export function classify<T>(model: Model<T>, q: Features, k = 5): Candidate<T>[] {
@@ -666,7 +671,7 @@ export function classify<T>(model: Model<T>, q: Features, k = 5): Candidate<T>[]
  *  learned contrast just told the two apart). */
 export function decide<T>(c: Candidate<T>[], strictness = 1.3, margin = 1.12) {
   const [a, b] = c;
-  if (!a || a.score > strictness) return false;
+  if (!a || a.score > strictness || a.byRegion) return false;
   return !b || !!a.resolvedBy || b.score / Math.max(a.score, 1e-6) >= margin;
 }
 
@@ -789,6 +794,24 @@ export function applyContrasts<T>(model: Model<T>, q: Features, cands: Candidate
   const aspect = ASPECTS.reduce((p, x) => (w[x] > w[p] ? x : p), ASPECTS[0]);
   const [win, lose] = cb < ca ? [b, a] : [a, b];
   return [{ ...win, resolvedBy: aspect }, lose, ...cands.slice(2)];
+}
+
+// ───────────────────────── Regional forms: settling a close call ─────────────────────────
+
+/** When the top two are too close to call, prefer the one whose form is used in the signer's region, but only
+ *  if we also know how that region signs the other meaning and it isn't like this. (A meaning nobody there has
+ *  recorded yet says nothing.) Region only changes which guess comes first: `decide` still treats it as unsure,
+ *  so the signer is asked. `near` scores a region: 0 = elsewhere, higher = closer. */
+export function applyRegion<T>(model: Model<T>, cands: Candidate<T>[], near: (region: string | null | undefined) => number, margin = 1.12): Candidate<T>[] {
+  const [a, b] = cands;
+  if (!a || !b || a.personal || a.resolvedBy || b.score / Math.max(a.score, 1e-6) >= margin) return cands;
+  const formNear = (v: Variant<T> | undefined) => Math.max(0, ...(v?.members ?? []).map((m) => near(m.region)));
+  const forms = (c: Candidate<T>) => model.byConcept.get(c.concept) ?? [];
+  const nearA = formNear(forms(a)[a.variant - 1]);
+  const nearB = formNear(forms(b)[b.variant - 1]);
+  const knownA = Math.max(0, ...forms(a).filter((v) => v.view === a.view).map(formNear));
+  if (nearB <= nearA || knownA < nearB) return cands;
+  return [{ ...b, byRegion: true }, a, ...cands.slice(2)];
 }
 
 // ───────────────────────── Non-manual markers (facial grammar) ─────────────────────────

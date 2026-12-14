@@ -10,7 +10,8 @@ Deaf community fills and verifies the gaps.
 - **Text → sign translator**: type English, French or Spanish and get a gloss sequence with sign videos in the target sign language. Missing signs are highlighted, and one tap records them.
 - **Camera translator** (`/camera`): point a phone at someone signing. MediaPipe hand tracking runs in the browser. Signs are cut at pauses (hands held still or lowered) and matched against the hand-landmark fingerprints of community recordings. Results show as captions and can be read aloud.
 - **Contribute** (`/contribute`): record a sign from your webcam. The video goes to Supabase Storage, and its landmark fingerprint goes to Postgres.
-- **Verification**: ✓/✗ votes from signers drive `pending → verified / disputed` through a Postgres trigger. Deaf contributors are badged.
+- **Daily review** (`/review`): three signs a day. Each is answered "I sign it this way", "Valid, but I sign it differently" or "Not right", with an optional note that only the person who recorded it can read in the app.
+- **Verification**: those answers drive `pending → verified / disputed` through a Postgres trigger. Deaf and hard-of-hearing answers count double, and no sign is verified without at least one of their approvals.
 - **Coverage map** (`/coverage`): a meaning × language matrix that shows exactly where the gaps are.
 - **Deaf culture & ASL grammar guide** (`/learn`).
 - **Live feed**: new contributions appear instantly through Supabase Realtime.
@@ -61,6 +62,7 @@ always describe the live database.
 - `src/lib/engine.ts`: recognition (features, variant-aware matching, contrast learning, facial grammar). Pure TypeScript, tested in `tests/engine.test.ts`.
 - `src/lib/vision.ts`: MediaPipe in the browser, clean background, auto backdrop, camera keep-alive.
 - `src/lib/backdrop.ts`: backdrop colour choice (tested in `tests/backdrop.test.ts`).
+- `src/lib/regions.ts`: regional versions: whose signs come first, and nearness between states (tested in `tests/regions.test.ts`). `src/app/api/region/` guesses the visitor's state from Vercel's network headers; nothing is stored.
 - `src/app/contribute/`: recording (front, side 90°, front takes), publishing, a signer's own takes.
 - `src/app/camera/`: the ASL → English translator. `src/app/hud/`: captions for glasses or a second screen.
 
